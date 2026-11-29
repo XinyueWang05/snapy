@@ -404,6 +404,7 @@ snapy_add_python_test(test_implicit_advection_cfl TIMEOUT 60 LABELS "python;hydr
 # FaceFloor counts on the FP32 split path (V3 C5)
 snapy_add_python_test(test_fp32_face_floor_counts TIMEOUT 300
                       LABELS "python;hydro;fp32-foundations")
+snapy_add_python_test(test_face_event_counts TIMEOUT 300 LABELS "python;hydro")
 snapy_add_python_test(test_axial_momentum_flux_form TIMEOUT 1200
                       LABELS "python;cubed-sphere;hydro;conservation")
 snapy_add_python_test(test_implicit_gravity_tall_column TIMEOUT 120 LABELS "python;hydro;implicit;gravity")

@@ -27,7 +27,7 @@ from test_anomaly_storage import initial_state
 FACE_FLOOR_RHO, FACE_FLOOR_P = 7, 8
 
 
-def block(precision, pressure_floor, device):
+def block(precision, pressure_floor, device, counts=True):
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "test_anomaly_storage.yaml")) as f:
         cfg = yaml.safe_load(f)
@@ -36,6 +36,8 @@ def block(precision, pressure_floor, device):
                             "riemann-solver": {"type": "hllc"},
                             "disable-flux-x1": True, "disable-flux-x3": True})
     cfg["dynamics"]["equation-of-state"]["pressure-floor"] = pressure_floor
+    if counts is not None:  # the counts are opt-in (dynamics/face-event-counts)
+        cfg["dynamics"]["face-event-counts"] = counts
     cfg["geometry"]["cells"]["nx3"] = 4
     cfg["geometry"]["bounds"]["x3max"] = 4000.0
     cfg["boundary-condition"]["external"].update({"x3-inner": "periodic",

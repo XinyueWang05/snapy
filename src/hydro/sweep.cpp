@@ -64,12 +64,16 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
   auto lr = recon->forward(input, dim, false);
   post_face_floors(*recon, monitor);
   // FaceFloor on the FP32 split path: the total face states this path
-  // floors itself, on the faces the reconstruction computes
-  auto count_below = [&](torch::Tensor const& x, double floor, int axis) {
+  // floors itself, on the faces the reconstruction computes (counted with
+  // dynamics/face-event-counts only)
+  auto count_floor = [&](char const* name, torch::Tensor const& x, double floor,
+                         int axis) {
+    if (!hydro.options->face_event_counts()) return;
     int ng = recon->pinterp1->stencils() / 2 + 1;
     int64_t n = x.size(axis);
     int64_t il = ng, iu = n - ng;
-    return (x < floor).narrow(axis, il, std::min<int64_t>(iu + 2, n) - il);
+    monitor.count(
+        name, (x < floor).narrow(axis, il, std::min<int64_t>(iu + 2, n) - il));
   };
   // Horizontal Cartesian sweeps need FP64 only for pressure cancellation.
   // Covariance consumers still require total face states; retain their path.
@@ -79,27 +83,23 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
     background = static_face_gauge(perturb->pressure0, dim - 1);
     auto pressure = lr.select(1, IPR).to(torch::kFloat64);
     pressure += gauge;
-    monitor.count(
-        "face_floor.p",
-        count_below(pressure, hydro.peos->options->pressure_floor(), dim));
+    count_floor("face_floor.p", pressure, hydro.peos->options->pressure_floor(),
+                dim);
     pressure.clamp_min_(hydro.peos->options->pressure_floor());
     pressure -= background;
     lr.select(1, IPR).copy_(pressure);
-    monitor.count("face_floor.rho",
-                  count_below(lr.select(1, IDN),
-                              hydro.peos->options->density_floor(), dim));
+    count_floor("face_floor.rho", lr.select(1, IDN),
+                hydro.peos->options->density_floor(), dim);
     lr.select(1, IDN).clamp_min_(hydro.peos->options->density_floor());
     return lr;
   }
   lr = lr.to(torch::kFloat64);
   for (int side : {ILT, IRT}) {
     lr[side][IPR] += gauge;
-    monitor.count("face_floor.p",
-                  count_below(lr[side][IPR],
-                              hydro.peos->options->pressure_floor(), dim - 1));
-    monitor.count("face_floor.rho",
-                  count_below(lr[side][IDN],
-                              hydro.peos->options->density_floor(), dim - 1));
+    count_floor("face_floor.p", lr[side][IPR],
+                hydro.peos->options->pressure_floor(), dim - 1);
+    count_floor("face_floor.rho", lr[side][IDN],
+                hydro.peos->options->density_floor(), dim - 1);
     lr[side][IPR].clamp_min_(hydro.peos->options->pressure_floor());
     lr[side][IDN].clamp_min_(hydro.peos->options->density_floor());
   }

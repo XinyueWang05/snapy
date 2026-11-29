@@ -55,6 +55,15 @@ options:
       reconstructed cell velocity; needs at least 3 x1 cells per block. Same
       every-block rule as flux_covariance.
   - {name: perturbation_flux, key: perturbation-flux, type: bool, default: false, doc: "Perturbation-form flux."}
+  - name: face_event_counts
+    key: face-event-counts
+    type: bool
+    default: false
+    doc: >
+      Count the FaceFloor, Riemann (hllc contact clamp, roe LLF) and
+      well-balanced x1 fallback events into the monitor's face_floor.* and
+      riemann.* counters (V3 C5). Off: none of their masks is formed and the
+      counters read 0; the states are the same either way.
   - {name: precision, key: precision, type: string, default: float64, doc: "Dynamics precision: float64 or float32."}
   - name: conserve_axial_momentum
     key: conserve-axial-momentum

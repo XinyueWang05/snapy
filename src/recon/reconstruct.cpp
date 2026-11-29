@@ -269,6 +269,7 @@ torch::Tensor ReconstructImpl::forward(torch::Tensor w, int dim, bool floor) {
   // a floor that runs leaves its mask, which the sweep posts and the monitor
   // reduces with the stage's other masks (no zero-filled slots)
   floored.clear();
+  bool counts = phydro->options->face_event_counts();
   auto faces = [&](torch::Tensor const& x) {
     // face iu+1 exists only when a ghost cell follows (as the slices of
     // _apply_inplace, which stop at the end of the axis)
@@ -280,7 +281,7 @@ torch::Tensor ReconstructImpl::forward(torch::Tensor w, int dim, bool floor) {
   auto floor_species = [&](bool on) {
     if (!on || nvar <= ICY) return;
     auto y = result.narrow(1, ICY, nvar - ICY);
-    floored.emplace_back(2, faces((y < 0.).any(1)));
+    if (counts) floored.emplace_back(2, faces((y < 0.).any(1)));
     y.clamp_min_(0.);
   };
 
@@ -290,13 +291,13 @@ torch::Tensor ReconstructImpl::forward(torch::Tensor w, int dim, bool floor) {
   auto floor_density = [&] {
     if (!floors) return;
     auto d = result.select(1, IDN);
-    floored.emplace_back(0, faces(d < eos->density_floor()));
+    if (counts) floored.emplace_back(0, faces(d < eos->density_floor()));
     d.clamp_min_(eos->density_floor());
   };
   auto floor_pressure = [&] {
     if (!floors || result.size(1) <= IPR) return;
     auto pr = result.select(1, IPR);
-    floored.emplace_back(1, faces(pr < eos->pressure_floor()));
+    if (counts) floored.emplace_back(1, faces(pr < eos->pressure_floor()));
     pr.clamp_min_(eos->pressure_floor());
   };
 
