@@ -891,6 +891,7 @@ TEST_P(DeviceTest, riemann_events_count_clamped_and_llf_faces) {
   for (std::string type : {"hllc", "roe"}) {
     auto opts = MeshBlockOptionsImpl::from_yaml("test_eos_temp2inteng.yaml");
     opts->hydro()->riemann()->type() = type;
+    opts->hydro()->face_event_counts() = true;  // the events are opt-in
     auto block = MeshBlock(opts);
     block->to(device, dtype);
     auto solver = block->phydro->priemann;

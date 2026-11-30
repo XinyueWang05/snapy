@@ -118,6 +118,18 @@ class HydroOptions:
     def perturbation_flux(self, value: bool) -> "HydroOptions": ...
 
     @overload
+    def face_event_counts(self) -> bool:
+        """Count the FaceFloor, Riemann (hllc contact clamp, roe LLF) and well-
+        balanced x1 fallback events into the monitor's face_floor.* and
+        riemann.* counters (V3 C5). Off: none of their masks is formed and
+        the counters read 0; the states are the same either way. Deck key
+        `dynamics/face-event-counts`."""
+        ...
+
+    @overload
+    def face_event_counts(self, value: bool) -> "HydroOptions": ...
+
+    @overload
     def precision(self) -> str:
         """Dynamics precision. float32 uses FP32 reconstruction and face fluxes
         with FP64 conserved state, updates and hydrostatic reference on CPU

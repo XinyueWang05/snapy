@@ -6,6 +6,7 @@
 
 #include <snap/coord/coordinate.hpp>
 #include <snap/hydro/flux_register.hpp>
+#include <snap/hydro/hydro.hpp>
 #include <snap/hydro/sweep.hpp>
 #include <snap/hydro/x1_mass_covariance.hpp>
 #include <snap/mesh/precision_policy.hpp>
@@ -160,8 +161,10 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
     }
     auto counted = masks.narrow(-1, is, iu + 2 - is);
     // Each counter covers both sides of a face and the same active x1 range.
-    monitor.count("face_floor.p", counted[0]);
-    monitor.count("face_floor.rho", counted[1]);
+    if (recon.phydro->options->face_event_counts()) {
+      monitor.count("face_floor.p", counted[0]);
+      monitor.count("face_floor.rho", counted[1]);
+    }
     return wtmp;
   }
   auto pl = wtmp[ILT][IPR] + psf_lo;
@@ -176,8 +179,11 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
     return ok.narrow(-1, is, iu + 2 - is).logical_not();
   };
   auto okl = pl > 0., okr = pr > 0.;
-  monitor.count("face_floor.p", fallback(okl));
-  monitor.count("face_floor.p", fallback(okr));
+  bool counts = recon.phydro->options->face_event_counts();
+  if (counts) {
+    monitor.count("face_floor.p", fallback(okl));
+    monitor.count("face_floor.p", fallback(okr));
+  }
   if (split) {
     wtmp[ILT][IPR].copy_(torch::where(
         okl, wtmp[ILT][IPR] + ref.face_delta,
@@ -193,8 +199,10 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
   auto dl = wtmp[ILT][IDN] + dsf[ILT];
   auto dr = wtmp[IRT][IDN] + dsf[IRT];
   auto dkl = dl > 0., dkr = dr > 0.;
-  monitor.count("face_floor.rho", fallback(dkl));
-  monitor.count("face_floor.rho", fallback(dkr));
+  if (counts) {
+    monitor.count("face_floor.rho", fallback(dkl));
+    monitor.count("face_floor.rho", fallback(dkr));
+  }
   // positivity fallback: the adjacent cell's density, shifted with edge
   // replication, not torch::roll (lane-c-notes.md)
   auto n1 = density.size(-1);

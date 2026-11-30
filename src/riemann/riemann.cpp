@@ -365,13 +365,14 @@ torch::Tensor RiemannSolverImpl::solve(torch::Tensor wl, torch::Tensor wr,
   // hllc's contact pressure clamped to zero (to -p0 on the perturbation
   // entry), the face pressure it writes; roe's LLF fallback
   events.clear();
-  if (kind == RiemannKind::hllc) {
+  bool counts = phydro->options->face_event_counts();
+  if (kind == RiemannKind::hllc && counts) {
     auto clamped = reference_pressure.defined()
                        ? face_pressure_out <= -reference_pressure
                        : face_pressure_out <= 0.;
     events.emplace_back(0, interior_faces(*pcoord, dim, clamped));
   }
-  if (llf.defined())
+  if (llf.defined() && counts)
     events.emplace_back(1, interior_faces(*pcoord, dim, llf > 0.));
 
   to_global_frame_(*pcoord, dim, flx);

@@ -13,6 +13,7 @@ geometry:
   cells: {nx1: 32, nx2: 1, nx3: 1, nghost: 3}
 
 dynamics:
+  face-event-counts: true  # the face_floor.* counts are opt-in
   equation-of-state:
     type: ideal-gas
   reconstruct:
