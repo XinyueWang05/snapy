@@ -50,6 +50,10 @@ class IdealMoistImpl final : public torch::nn::Cloneable<IdealMoistImpl>,
   torch::Tensor compute(std::string ab,
                         std::vector<torch::Tensor> const& args) override;
 
+  //! "W->I" and "W->A", "WA->L" of w with f_sig, f_eps formed once
+  std::tuple<torch::Tensor, torch::Tensor, torch::Tensor>
+  energy_gamma_sound_speed(torch::Tensor const& w) override;
+
   //! \brief Virtual factor
   /*!
    *! Eq.16 in Li2019
@@ -94,6 +98,9 @@ class IdealMoistImpl final : public torch::nn::Cloneable<IdealMoistImpl>,
    * \return          total internal energy [J/m^3]
    */
   torch::Tensor _prim2intEng(torch::Tensor prim) override;
+  //! _prim2intEng with f_sig, f_eps of prim's species already formed
+  torch::Tensor _prim2intEng(torch::Tensor prim, torch::Tensor const& fsig,
+                             torch::Tensor const& feps);
 
   //! \brief calculate temperature.
   /*

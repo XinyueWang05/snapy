@@ -232,6 +232,13 @@ std::pair<torch::Tensor, torch::Tensor> EquationOfStateImpl::gamma_sound_speed(
   return {gamma, c};
 }
 
+std::tuple<torch::Tensor, torch::Tensor, torch::Tensor>
+EquationOfStateImpl::energy_gamma_sound_speed(torch::Tensor const& w) {
+  auto e = compute("W->I", {w});
+  auto [gamma, c] = gamma_sound_speed(w);
+  return {e, gamma, c};
+}
+
 torch::Tensor EquationOfStateImpl::ideal_sound_speed_(
     torch::Tensor const& w, torch::Tensor const& gamma) {
   return torch::sqrt(gamma * w[IPR] / w[IDN]);

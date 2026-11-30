@@ -247,8 +247,8 @@ torch::Tensor RiemannSolverImpl::solve(torch::Tensor wl, torch::Tensor wr,
     }
     for (auto [side, w] :
          {std::pair{ILT, wl_total}, std::pair{IRT, wr_total}}) {
-      elr[side] = peos->compute("W->I", {w});
-      auto [g, cs] = peos->gamma_sound_speed(w);
+      auto [ei, g, cs] = peos->energy_gamma_sound_speed(w);
+      elr[side] = ei;
       glr[side] = g;
       clr[side] = cs;
     }
