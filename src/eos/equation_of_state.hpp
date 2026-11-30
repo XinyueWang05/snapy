@@ -142,6 +142,11 @@ class EquationOfStateImpl {
   virtual std::pair<torch::Tensor, torch::Tensor> gamma_sound_speed(
       torch::Tensor const& w);
 
+  //! "W->I" of w and gamma_sound_speed(w), {e, gamma, c}: one call so an EOS
+  //! can form the inputs the two share once (ideal-moist: f_sig, f_eps)
+  virtual std::tuple<torch::Tensor, torch::Tensor, torch::Tensor>
+  energy_gamma_sound_speed(torch::Tensor const& w);
+
   //! adiabatic index of w alone: "W->A" (ANEOS: "W->L", then "WL->A")
   virtual torch::Tensor adiabatic_index(torch::Tensor const& w);
 

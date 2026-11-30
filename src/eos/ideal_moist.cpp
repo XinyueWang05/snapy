@@ -204,6 +204,19 @@ torch::Tensor IdealMoistImpl::compute(std::string ab,
   }
 }
 
+std::tuple<torch::Tensor, torch::Tensor, torch::Tensor>
+IdealMoistImpl::energy_gamma_sound_speed(torch::Tensor const& w) {
+  int ny = nspecies();
+  if (ny == 0) return EquationOfStateImpl::energy_gamma_sound_speed(w);
+  auto yfrac = w.narrow(0, ICY, ny);
+  auto fsig = f_sig(yfrac);
+  auto feps = f_eps(yfrac);
+  auto e = _prim2intEng(w, fsig, feps);
+  auto gamma = 1. + (gammad_(pthermo->options->cref_R()[0]) - 1.) * feps / fsig;
+  auto c = ideal_sound_speed_(w, gamma);
+  return {e, gamma, c};
+}
+
 void IdealMoistImpl::_cons2prim(torch::Tensor cons, torch::Tensor& prim,
                                 bool limit) {
   if (limit) limit_totals_(cons);
@@ -241,8 +254,18 @@ torch::Tensor IdealMoistImpl::_prim2intEng(torch::Tensor prim) {
     return ie0;
   }
 
+  return _prim2intEng(prim, f_sig(yfrac), f_eps(yfrac));
+}
+
+torch::Tensor IdealMoistImpl::_prim2intEng(torch::Tensor prim,
+                                           torch::Tensor const& fsig,
+                                           torch::Tensor const& feps) {
+  int ny = nspecies();
+  auto yfrac = prim.narrow(0, ICY, ny);
+  auto gammad = gammad_(pthermo->options->cref_R()[0]);
+
   // TODO(cli) iteration needed here
-  auto ie = prim[IPR] * f_sig(yfrac) / f_eps(yfrac) / (gammad - 1);
+  auto ie = prim[IPR] * fsig / feps / (gammad - 1);
 
   // add the internal energy offset
   auto yd = 1. - species_total(yfrac);

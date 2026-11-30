@@ -280,8 +280,8 @@ torch::Tensor RiemannSolverImpl::solve(torch::Tensor wl, torch::Tensor wr,
           w = w.clone();
           w[IPR] += reference_pressure;
         }
-        elr[side] = peos->compute("W->I", {w});
-        auto [g, cs] = peos->gamma_sound_speed(w);
+        auto [ei, g, cs] = peos->energy_gamma_sound_speed(w);
+        elr[side] = ei;
         glr[side] = g;
         clr[side] = cs;
       }
