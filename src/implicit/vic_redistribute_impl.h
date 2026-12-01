@@ -27,16 +27,16 @@ namespace snap {
 // The Woodbury solve (K = 2) passes its unit solves z0 and z1 too: one pass
 // reads each a[i] once for all of them, with each vector's arithmetic as in a
 // pass of its own.
-template <typename T, int N>
-void DISPATCH_MACRO vic_backward_substitute(
-    Eigen::Matrix<T, N, N>* a, Eigen::Matrix<T, N, 1>* delta, int il, int iu,
-    Eigen::Matrix<T, N, 1>* z0 = nullptr,
-    Eigen::Matrix<T, N, 1>* z1 = nullptr) {
+// a (MA) and delta, z0, z1 (MV) are Matrix* or their Layers (vic_layers.h).
+template <typename T, int N, class MA = Eigen::Matrix<T, N, N>*,
+          class MV = Eigen::Matrix<T, N, 1>*>
+void DISPATCH_MACRO vic_backward_substitute(MA a, MV delta, int il, int iu,
+                                            MV z0 = MV(), MV z1 = MV()) {
   // CUDA uses the shared failed-column sentinel instead of a second status
   // buffer. Do not back-substitute a rejected forward sweep on either device;
   // each vector has its own test
-  auto finite = [&](Eigen::Matrix<T, N, 1> const* v) {
-    if (v == nullptr) return false;
+  auto finite = [&](MV const& v) {
+    if (vic_null(v)) return false;
     for (int row = 0; row < N; ++row)
       if (!std::isfinite(v[il](row))) return false;
     return true;
@@ -89,9 +89,8 @@ void DISPATCH_MACRO vic_backward_substitute(
 //                       after the clamps [mass/step], gravity work; dir == 0
 // Assumes the whole column lives on this rank (implicit is nb1 = 1 by
 // decision; no distributed-column support planned).
-template <typename T, int N>
-void DISPATCH_MACRO vic_constituent_column(T* du, T* w, T* mass_fix,
-                                           Eigen::Matrix<T, N, 1>* delta,
+template <typename T, int N, class MV = Eigen::Matrix<T, N, 1>*>
+void DISPATCH_MACRO vic_constituent_column(T* du, T* w, T* mass_fix, MV delta,
                                            T* vol, int nlayer, int dir, int ny,
                                            int stride1, int stride2) {
   // pass 1: per-cell mass increments and the column residual
@@ -202,9 +201,8 @@ void DISPATCH_MACRO vic_tangential_momentum_column(T* du, T* w, T* mass_fix,
 
 // Per-cell MS-VIC redistribution map. Reads delta and the precomputed
 // constituent increments from mass_fix, then writes the final tendencies DU.
-template <typename T, int N>
-void DISPATCH_MACRO vic_redistribute_cell(T* du, T* mass_fix,
-                                          Eigen::Matrix<T, N, 1>* delta, int i,
+template <typename T, int N, class MV = Eigen::Matrix<T, N, 1>*>
+void DISPATCH_MACRO vic_redistribute_cell(T* du, T* mass_fix, MV delta, int i,
                                           int dir, int ny, int stride1,
                                           int stride2) {
   DU(IDN, i) += MASS(IDN, i);

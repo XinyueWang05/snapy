@@ -16,6 +16,8 @@ namespace snap {
 //! vic_stage's launcher on a CPU (and MPS, through OnHost): the columns in
 //! parallel, each one serially, its cells in order
 struct CpuColumns {
+  static constexpr bool kLayers = false;
+
   template <int NOPS, int NT = 0, typename F>
   static void columns(at::TensorIterator& iter, F const& f) {
     int grain_size = iter.numel() / at::get_num_threads();
@@ -30,7 +32,7 @@ struct CpuColumns {
         grain_size);
   }
 
-  template <int NOPS, typename F>
+  template <int NOPS, bool COLS = false, typename F>
   static void cells(at::TensorIterator& iter, int nlayer, F const& f) {
     columns<NOPS>(iter, [&](char* const* p) {
       for (int i = 0; i < nlayer; ++i) f(p, i);

@@ -17,8 +17,12 @@
 namespace snap {
 
 //! vic_stage's launcher on CUDA: one thread per column, or per (column,
-//! layer) for the cell-parallel parts (the assembly and the redistribution)
+//! layer) for the cell-parallel parts (the assembly and the redistribution).
+//! The blocks a, b, c, delta, z0, z1 are layer-major, the column innermost
+//! (vic_layers.h)
 struct CudaColumns {
+  static constexpr bool kLayers = true;
+
   template <int NOPS, int NT = 128, typename F>
   static void columns(at::TensorIterator& iter, F const& f) {
     at::cuda::CUDAGuard device_guard(iter.device());
@@ -34,16 +38,18 @@ struct CudaColumns {
         });
   }
 
-  template <int NOPS, typename F>
+  //! COLS: consecutive threads take consecutive columns of one layer
+  template <int NOPS, bool COLS = false, typename F>
   static void cells(at::TensorIterator& iter, int nlayer, F const& f) {
     at::cuda::CUDAGuard device_guard(iter.device());
     std::array<char*, NOPS> data;
     for (int k = 0; k < NOPS; ++k) data[k] = (char*)iter.data_ptr(k);
     auto offset_calc = ::make_offset_calculator<NOPS>(iter);
+    int ncol = iter.numel();
     int64_t total = iter.numel() * (int64_t)nlayer;
     at::native::launch_legacy_kernel<128, 1>(total, [=] __device__(int idx) {
-      int col = idx / nlayer;
-      int i = idx % nlayer;
+      int col = COLS ? idx % ncol : idx / nlayer;
+      int i = COLS ? idx / ncol : idx % nlayer;
       auto offsets = offset_calc.get(col);
       char* p[NOPS];
       for (int k = 0; k < NOPS; ++k) p[k] = data[k] + offsets[k];

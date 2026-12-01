@@ -15,6 +15,7 @@
 #include "forward_sweep_impl.h"
 #include "implicit_dispatch.hpp"
 #include "vic_assemble_impl.h"
+#include "vic_layers.h"
 #include "vic_redistribute_impl.h"
 
 namespace snap {
@@ -46,14 +47,27 @@ enum VicOperand : int {
   kVicFluid1
 };
 
-//! a column's layout, the same for every column of the iterator
+//! a column's layout, the same for every column of the iterator. lstride:
+//! the layer stride of a, b, c, delta, z0 and z1 (vic_layers.h), 1 on a CPU
 struct VicLayout {
   int nlayer, ny, stride1, stride2;
+  int64_t lstride;
 };
 
 template <typename T>
 DISPATCH_MACRO T* vic_op(char* const* p, int k) {
   return reinterpret_cast<T*>(p[k]);
+}
+
+//! the blocks of operand k: on CUDA (S) Layers at the layer stride, so a
+//! warp's columns read one entry from consecutive addresses; on a CPU the
+//! contiguous Matrix* (lstride 1)
+template <bool S, typename M>
+DISPATCH_MACRO auto vic_blocks(char* const* p, int k, VicLayout const& L) {
+  if constexpr (S)
+    return Layers<M>{vic_op<typename M::Scalar>(p, k), L.lstride};
+  else
+    return vic_op<M>(p, k);
 }
 
 //! the predicated FP64 stage (I-6): a column it does not solve
@@ -63,22 +77,22 @@ DISPATCH_MACRO bool vic_skipped(char* const* p) {
 }
 
 //! assemble a[i], b[i], c[i] of cell i; a solid cell gets (1/dt) I
-template <typename T, int N>
+template <bool S, typename T, int N>
 DISPATCH_MACRO void vic_assemble_cell(char* const* p, VicLayout const& L, int i,
                                       double dt, double grav, int dir) {
   using Matrix = Eigen::Matrix<T, N, N>;
   using Vector = Eigen::Matrix<T, N, 1>;
   auto du = vic_op<T>(p, kVicDu);
-  auto delta = vic_op<Vector>(p, kVicDelta);
+  auto delta = vic_blocks<S, Vector>(p, kVicDelta, L);
   auto w = vic_op<T>(p, kVicW);
   auto gamma = vic_op<T>(p, kVicGamma);
   auto area = vic_op<T>(p, kVicArea);
   auto vol = vic_op<T>(p, kVicVol);
   auto work_lo = vic_op<T>(p, kVicWorkLo);
   auto work_hi = vic_op<T>(p, kVicWorkHi);
-  auto a = vic_op<Matrix>(p, kVicA);
-  auto b = vic_op<Matrix>(p, kVicB);
-  auto c = vic_op<Matrix>(p, kVicC);
+  auto a = vic_blocks<S, Matrix>(p, kVicA, L);
+  auto b = vic_blocks<S, Matrix>(p, kVicB, L);
+  auto c = vic_blocks<S, Matrix>(p, kVicC, L);
   auto solid = vic_op<T>(p, kVicSolid);
   int nlayer = L.nlayer, stride2 = L.stride2;
   if (vic_skipped<T>(p)) return;
@@ -125,12 +139,14 @@ DISPATCH_MACRO bool vic_column_finite(char* const* p, VicLayout const& L) {
 //! the Woodbury correction of one column (#369's wall third points): the
 //! rank-2 update y -= Z (I + V^T Z)^{-1} V^T y with y = delta and Z = (z0,
 //! z1) after the back substitution.
-template <typename T, int N>
-DISPATCH_MACRO void vic_woodbury_column(char* const* p, int nlayer, double dt) {
+template <bool S, typename T, int N>
+DISPATCH_MACRO void vic_woodbury_column(char* const* p, VicLayout const& L,
+                                        double dt) {
   using Vector = Eigen::Matrix<T, N, 1>;
-  auto y = vic_op<Vector>(p, kVicDelta);
-  auto z0 = vic_op<Vector>(p, kVicZ0);
-  auto z1 = vic_op<Vector>(p, kVicZ1);
+  int nlayer = L.nlayer;
+  auto y = vic_blocks<S, Vector>(p, kVicDelta, L);
+  auto z0 = vic_blocks<S, Vector>(p, kVicZ0, L);
+  auto z1 = vic_blocks<S, Vector>(p, kVicZ1, L);
   T k0 = -vic_op<T>(p, kVicKt0)[0] / T(dt);  // a tensor / a scalar, in T
   T k1 = -vic_op<T>(p, kVicKt1)[0] / T(dt);
   k0 = k0 * vic_op<T>(p, kVicFluid0)[0];
@@ -151,20 +167,20 @@ DISPATCH_MACRO void vic_woodbury_column(char* const* p, int nlayer, double dt) {
 
 //! the column solve: forward sweep and back substitution. K = 2 (Woodbury):
 //! the same factorisation also solves the unit E rows at the two wall cells
-template <typename T, int N, int K>
+template <bool S, typename T, int N, int K>
 DISPATCH_MACRO void vic_solve_column(char* const* p, VicLayout const& L,
                                      double dt, int dir) {
   using Matrix = Eigen::Matrix<T, N, N>;
   using Vector = Eigen::Matrix<T, N, 1>;
   auto du = vic_op<T>(p, kVicDu);
-  auto a = vic_op<Matrix>(p, kVicA);
-  auto b = vic_op<Matrix>(p, kVicB);
-  auto c = vic_op<Matrix>(p, kVicC);
-  auto delta = vic_op<Vector>(p, kVicDelta);
-  Vector *z0 = nullptr, *z1 = nullptr;
+  auto a = vic_blocks<S, Matrix>(p, kVicA, L);
+  auto b = vic_blocks<S, Matrix>(p, kVicB, L);
+  auto c = vic_blocks<S, Matrix>(p, kVicC, L);
+  auto delta = vic_blocks<S, Vector>(p, kVicDelta, L);
+  decltype(delta) z0{}, z1{};  // none
   if constexpr (K == 2) {
-    z0 = vic_op<Vector>(p, kVicZ0);
-    z1 = vic_op<Vector>(p, kVicZ1);
+    z0 = vic_blocks<S, Vector>(p, kVicZ0, L);
+    z1 = vic_blocks<S, Vector>(p, kVicZ1, L);
   }
   int nlayer = L.nlayer;
   auto status = vic_op<T>(p, kVicStatus);
@@ -178,8 +194,8 @@ DISPATCH_MACRO void vic_solve_column(char* const* p, VicLayout const& L,
     status[0] = static_cast<T>(bits | kVicSingular);
     return;
   }
-  vic_backward_substitute(a, delta, 0, nlayer - 1, z0, z1);
-  if constexpr (K == 2) vic_woodbury_column<T, N>(p, nlayer, dt);
+  vic_backward_substitute<T, N>(a, delta, 0, nlayer - 1, z0, z1);
+  if constexpr (K == 2) vic_woodbury_column<S, T, N>(p, L, dt);
   for (int i = 0; i < nlayer; ++i)
     for (int row = 0; row < N; ++row)
       if (!std::isfinite(delta[i](row))) bits |= kVicResultNonfinite;
@@ -189,7 +205,7 @@ DISPATCH_MACRO void vic_solve_column(char* const* p, VicLayout const& L,
 //! the redistribution's serial column pass, per fluid segment: constituents
 //! (and, for the partial matrix, the tangential momenta). It writes mass_fix
 //! and the m_t rows of du, which vic_redistribute_one does not touch.
-template <typename T, int N>
+template <bool S, typename T, int N>
 DISPATCH_MACRO void vic_redistribute_column(char* const* p, VicLayout const& L,
                                             int dir) {
   using Vector = Eigen::Matrix<T, N, 1>;
@@ -197,7 +213,7 @@ DISPATCH_MACRO void vic_redistribute_column(char* const* p, VicLayout const& L,
   auto mass_fix = vic_op<T>(p, kVicMassFix);
   auto w = vic_op<T>(p, kVicW);
   auto vol = vic_op<T>(p, kVicVol);
-  auto delta = vic_op<Vector>(p, kVicDelta);
+  auto delta = vic_blocks<S, Vector>(p, kVicDelta, L);
   auto solid = vic_op<T>(p, kVicSolid);
   int nlayer = L.nlayer, stride1 = L.stride1, stride2 = L.stride2;
   if (vic_skipped<T>(p)) return;
@@ -220,25 +236,30 @@ DISPATCH_MACRO void vic_redistribute_column(char* const* p, VicLayout const& L,
 }
 
 //! the redistribution of fluid cell i
-template <typename T, int N>
+template <bool S, typename T, int N>
 DISPATCH_MACRO void vic_redistribute_one(char* const* p, VicLayout const& L,
                                          int i, int dir) {
   using Vector = Eigen::Matrix<T, N, 1>;
   auto solid = vic_op<T>(p, kVicSolid);
   if (vic_skipped<T>(p) || solid[i * L.stride2] != 0) return;
-  vic_redistribute_cell(vic_op<T>(p, kVicDu), vic_op<T>(p, kVicMassFix),
-                        vic_op<Vector>(p, kVicDelta), i, dir, L.ny, L.stride1,
-                        L.stride2);
+  vic_redistribute_cell<T, N>(vic_op<T>(p, kVicDu), vic_op<T>(p, kVicMassFix),
+                              vic_blocks<S, Vector>(p, kVicDelta, L), i, dir,
+                              L.ny, L.stride1, L.stride2);
 }
 
 //! One VIC stage for N x N blocks, on the launcher's columns. Launch provides
 //!   columns<NOPS, NT>(iter, f): f(p) once per column, p the column's operand
 //!     pointers (NT: CUDA threads per block);
-//!   cells<NOPS>(iter, nlayer, f): f(p, i) once per (column, layer).
+//!   cells<NOPS, COLS>(iter, nlayer, f): f(p, i) once per (column, layer);
+//!     COLS: consecutive CUDA threads take consecutive columns of one layer
+//!     (else consecutive layers of one column);
+//!   kLayers: the blocks are Layers at the layer stride L.lstride (else
+//!     Matrix*, lstride 1).
 //! On a CPU every column runs its cells in order, as one serial loop.
 template <class Launch, typename T, int N>
 void vic_stage_run(at::TensorIterator& iter, VicLayout L,
                    VicParams const& prm) {
+  constexpr bool S = Launch::kLayers;
   double host_dt = prm.dt, grav = prm.grav;
   // V3 C4: a captured stage's kernels read the device dt (the same double),
   // so its graph replays with whatever dt the executor wrote there
@@ -246,10 +267,11 @@ void vic_stage_run(at::TensorIterator& iter, VicLayout L,
   int dir = prm.dir;
   switch (prm.stage) {
     case VicStage::assemble:
-      Launch::template cells<14>(
+      // a warp writes one entry of 32 columns' blocks, side by side
+      Launch::template cells<14, /*COLS=*/S>(
           iter, L.nlayer, [=] DISPATCH_MACRO(char* const* p, int i) {
             double dt = dt_device ? *dt_device : host_dt;
-            vic_assemble_cell<T, N>(p, L, i, dt, grav, dir);
+            vic_assemble_cell<S, T, N>(p, L, i, dt, grav, dir);
           });
       break;
     case VicStage::solve:
@@ -258,23 +280,23 @@ void vic_stage_run(at::TensorIterator& iter, VicLayout L,
         Launch::template columns<20, 32>(
             iter, [=] DISPATCH_MACRO(char* const* p) {
               double dt = dt_device ? *dt_device : host_dt;
-              vic_solve_column<T, N, 2>(p, L, dt, dir);
+              vic_solve_column<S, T, N, 2>(p, L, dt, dir);
             });
       else
         Launch::template columns<14, 128>(
             iter, [=] DISPATCH_MACRO(char* const* p) {
               double dt = dt_device ? *dt_device : host_dt;
-              vic_solve_column<T, N, 0>(p, L, dt, dir);
+              vic_solve_column<S, T, N, 0>(p, L, dt, dir);
             });
       break;
     case VicStage::redistribute:
       Launch::template redistribute<14>(
           iter, L.nlayer,
           [=] DISPATCH_MACRO(char* const* p) {
-            vic_redistribute_column<T, N>(p, L, dir);
+            vic_redistribute_column<S, T, N>(p, L, dir);
           },
           [=] DISPATCH_MACRO(char* const* p, int i) {
-            vic_redistribute_one<T, N>(p, L, i, dir);
+            vic_redistribute_one<S, T, N>(p, L, i, dir);
           });
       break;
   }
@@ -290,6 +312,9 @@ void vic_stage(at::TensorIterator& iter, VicParams const& prm) {
     L.ny = at::native::ensure_nonempty_size(iter.output(), 0) - ICY;
     L.stride1 = at::native::ensure_nonempty_stride(iter.output(), 0);
     L.stride2 = at::native::ensure_nonempty_stride(iter.output(), 3);
+    L.lstride = prm.lstride;
+    TORCH_CHECK(Launch::kLayers || L.lstride == 1,
+                "VIC blocks on a CPU are contiguous per column");
     if (prm.n == 3)
       vic_stage_run<Launch, scalar_t, 3>(iter, L, prm);
     else

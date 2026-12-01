@@ -10,6 +10,7 @@
 #include "flux_decomposition_impl.h"
 #include "implicit_dispatch.hpp"
 #include "vic_gravity_work_impl.h"
+#include "vic_layers.h"
 
 #define GAMMA(n) gamma[(n) * stride2]
 #define AREA(n) area[(n) * stride2]
@@ -28,7 +29,8 @@ namespace snap {
 //
 // a, b, c point to the start of the column's coefficient arrays (indexed [i]),
 // matching the layout used by ForwardSweep and the split redistribution
-// helpers.
+// helpers: Matrix* or their Layers (vic_layers.h), MA for a, b, c and MV
+// for rhs_corr.
 //
 // N = 3 with du and rhs_corr set: the tangential momenta m_t (not unknowns of
 // the partial matrix) are no longer held fixed: the increment of cell j is
@@ -41,14 +43,13 @@ namespace snap {
 // solid neighbour) carries cell i's v_t and q_t, as the mirror does. Exact
 // zeros (rest state) leave a, b, c and the right-hand side unchanged bit for
 // bit. Without du / rhs_corr the assembly is the frozen-m_t one.
-template <typename T, int N>
+template <typename T, int N, class MA = Eigen::Matrix<T, N, N>*,
+          class MV = Eigen::Matrix<T, N, 1>*>
 void DISPATCH_MACRO vic_assemble_impl(
-    Eigen::Matrix<T, N, N>* a, Eigen::Matrix<T, N, N>* b,
-    Eigen::Matrix<T, N, N>* c, T* w, T* gamma, T* area, T* vol, T* work_lo,
-    T* work_hi, int i, int is, int ie, double dt, double grav, int dir, int ny,
-    int stride1, int stride2, bool first_block, bool last_block, bool periodic,
-    bool solid_lower, bool solid_upper, T* du = nullptr,
-    Eigen::Matrix<T, N, 1>* rhs_corr = nullptr) {
+    MA a, MA b, MA c, T* w, T* gamma, T* area, T* vol, T* work_lo, T* work_hi,
+    int i, int is, int ie, double dt, double grav, int dir, int ny, int stride1,
+    int stride2, bool first_block, bool last_block, bool periodic,
+    bool solid_lower, bool solid_upper, T* du = nullptr, MV rhs_corr = MV()) {
   static_assert(N == 3 || N == 5, "VIC blocks are 3x3 or 5x5");
   // eigenvectors, eigenvalues, inverse matrix of eigenvectors.
   Eigen::Matrix<T, 5, 5> Rmat, Rimat;
@@ -165,7 +166,7 @@ void DISPATCH_MACRO vic_assemble_impl(
   if (merged_upper) a[i] += c[i] * BndN.asDiagonal();
 
   if constexpr (N == 3) {
-    if (du == nullptr || rhs_corr == nullptr) return;
+    if (du == nullptr || vic_null(rhs_corr)) return;
     rhs_corr[i].setZero();
 
     // the m_t columns (t = dir+1, dir+2) of the same rows rho, m1, E: the
@@ -194,8 +195,7 @@ void DISPATCH_MACRO vic_assemble_impl(
     if (merged_lower) aT += bT;
     if (merged_upper) aT += cT;
 
-    auto fold_cell = [&](Eigen::Matrix<T, 3, 3>& blk,
-                         Eigen::Matrix<T, 3, 2> const& tb, int j) {
+    auto fold_cell = [&](auto&& blk, Eigen::Matrix<T, 3, 2> const& tb, int j) {
       T drho = du[IDN * stride1 + j * stride2];
       for (int n = 0; n < ny; ++n)
         drho += du[(ICY + n) * stride1 + j * stride2];
@@ -214,31 +214,30 @@ void DISPATCH_MACRO vic_assemble_impl(
 }
 
 //! the full (5x5) matrix
-template <typename T>
+template <typename T, class MA = Eigen::Matrix<T, 5, 5>*>
 void DISPATCH_MACRO vic_assemble_full_impl(
-    Eigen::Matrix<T, 5, 5>* a, Eigen::Matrix<T, 5, 5>* b,
-    Eigen::Matrix<T, 5, 5>* c, T* w, T* gamma, T* area, T* vol, T* work_lo,
-    T* work_hi, int i, int is, int ie, double dt, double grav, int dir, int ny,
-    int stride1, int stride2, bool first_block, bool last_block, bool periodic,
+    MA a, MA b, MA c, T* w, T* gamma, T* area, T* vol, T* work_lo, T* work_hi,
+    int i, int is, int ie, double dt, double grav, int dir, int ny, int stride1,
+    int stride2, bool first_block, bool last_block, bool periodic,
     bool solid_lower = false, bool solid_upper = false) {
-  vic_assemble_impl<T, 5>(a, b, c, w, gamma, area, vol, work_lo, work_hi, i, is,
-                          ie, dt, grav, dir, ny, stride1, stride2, first_block,
-                          last_block, periodic, solid_lower, solid_upper);
+  vic_assemble_impl<T, 5, MA>(a, b, c, w, gamma, area, vol, work_lo, work_hi, i,
+                              is, ie, dt, grav, dir, ny, stride1, stride2,
+                              first_block, last_block, periodic, solid_lower,
+                              solid_upper);
 }
 
 //! the partial (3x3) matrix, with the m_t fold when du and rhs_corr are set
-template <typename T>
+template <typename T, class MA = Eigen::Matrix<T, 3, 3>*,
+          class MV = Eigen::Matrix<T, 3, 1>*>
 void DISPATCH_MACRO vic_assemble_partial_impl(
-    Eigen::Matrix<T, 3, 3>* a, Eigen::Matrix<T, 3, 3>* b,
-    Eigen::Matrix<T, 3, 3>* c, T* w, T* gamma, T* area, T* vol, T* work_lo,
-    T* work_hi, int i, int is, int ie, double dt, double grav, int dir, int ny,
-    int stride1, int stride2, bool first_block, bool last_block,
-    bool solid_lower = false, bool solid_upper = false, T* du = nullptr,
-    Eigen::Matrix<T, 3, 1>* rhs_corr = nullptr) {
-  vic_assemble_impl<T, 3>(a, b, c, w, gamma, area, vol, work_lo, work_hi, i, is,
-                          ie, dt, grav, dir, ny, stride1, stride2, first_block,
-                          last_block, /*periodic=*/false, solid_lower,
-                          solid_upper, du, rhs_corr);
+    MA a, MA b, MA c, T* w, T* gamma, T* area, T* vol, T* work_lo, T* work_hi,
+    int i, int is, int ie, double dt, double grav, int dir, int ny, int stride1,
+    int stride2, bool first_block, bool last_block, bool solid_lower = false,
+    bool solid_upper = false, T* du = nullptr, MV rhs_corr = MV()) {
+  vic_assemble_impl<T, 3, MA, MV>(
+      a, b, c, w, gamma, area, vol, work_lo, work_hi, i, is, ie, dt, grav, dir,
+      ny, stride1, stride2, first_block, last_block, /*periodic=*/false,
+      solid_lower, solid_upper, du, rhs_corr);
 }
 
 }  // namespace snap
