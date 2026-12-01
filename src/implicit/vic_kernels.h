@@ -253,8 +253,9 @@ void vic_stage_run(at::TensorIterator& iter, VicLayout L,
           });
       break;
     case VicStage::solve:
-      if (prm.woodbury)  // 64 threads per block: more registers per thread
-        Launch::template columns<20, 64>(
+      if (prm.woodbury)  // 32 threads per block: more registers per thread,
+                         // and the few columns spread over every SM
+        Launch::template columns<20, 32>(
             iter, [=] DISPATCH_MACRO(char* const* p) {
               double dt = dt_device ? *dt_device : host_dt;
               vic_solve_column<T, N, 2>(p, L, dt, dir);
