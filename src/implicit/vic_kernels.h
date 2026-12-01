@@ -202,6 +202,200 @@ DISPATCH_MACRO void vic_solve_column(char* const* p, VicLayout const& L,
   status[0] = static_cast<T>(bits);
 }
 
+//! the lanes of one column (vic_solve_column_lanes): a barrier and a vote
+//! over mask, the column's kVicLanes threads (CUDA only; the CPU never runs
+//! the lane split)
+DISPATCH_MACRO inline void vic_lane_sync(unsigned mask) {
+#ifdef __CUDA_ARCH__
+  __syncwarp(mask);
+#endif
+}
+DISPATCH_MACRO inline bool vic_lane_any(unsigned mask, bool pred) {
+#ifdef __CUDA_ARCH__
+  return __any_sync(mask, pred);
+#else
+  return pred;
+#endif
+}
+
+//! threads per column of the lane-split Woodbury solve: N for the columns of
+//! a (and c), one each for y = delta, z0 and z1
+constexpr int kVicLanes = 8;
+
+//! The Woodbury column solve (K = 2, N = 5) on kVicLanes threads per column:
+//! lane j < N carries column j of a through the elimination, a[i].col(j) -=
+//! b[i] a[i-1].col(j) and lubksb on c[i].col(j); lanes N, N+1, N+2 carry y,
+//! z0, z1. Each layer's eliminated a[i] goes through sh (2 x N x N, the
+//! column's shared memory, double-buffered by layer) and every lane factors
+//! it with the same ludcmp, so every value has ForwardSweep's arithmetic, in
+//! its order: a column of a block product or of lubksb is computed from that
+//! column alone. Then one lane per vector back-substitutes it, and the lanes
+//! share the Woodbury correction and the screens layer by layer.
+template <typename T, int N>
+DISPATCH_MACRO void vic_solve_column_lanes(char* const* p, VicLayout const& L,
+                                           double dt, int dir, int lane,
+                                           unsigned mask, T* sh) {
+  static_assert(N == 5, "the lane split solves the full (5x5) matrix");
+  using Matrix = Eigen::Matrix<T, N, N>;
+  using Vector = Eigen::Matrix<T, N, 1>;
+  constexpr int K = 2;
+  constexpr bool rowscale = std::is_same_v<T, float> && N > 4;
+  auto du = vic_op<T>(p, kVicDu);
+  auto w = vic_op<T>(p, kVicW);
+  auto gamma = vic_op<T>(p, kVicGamma);
+  auto a = vic_blocks<true, Matrix>(p, kVicA, L);
+  auto b = vic_blocks<true, Matrix>(p, kVicB, L);
+  auto c = vic_blocks<true, Matrix>(p, kVicC, L);
+  auto delta = vic_blocks<true, Vector>(p, kVicDelta, L);
+  auto z0 = vic_blocks<true, Vector>(p, kVicZ0, L);
+  auto z1 = vic_blocks<true, Vector>(p, kVicZ1, L);
+  // this lane's vector: delta, z0 or z1 (lanes >= N)
+  auto v = lane == N ? delta : lane == N + 1 ? z0 : z1;
+  int nlayer = L.nlayer, il = 0, iu = nlayer - 1, k0 = 0, k1 = nlayer - 1;
+  int stride1 = L.stride1, stride2 = L.stride2, ny = L.ny;
+  auto status = vic_op<T>(p, kVicStatus);
+  int32_t bits = static_cast<int32_t>(status[0]);
+  if (bits & kVicSkipColumn) return;
+
+  // vic_column_finite, the layers shared over the lanes
+  bool bad = false;
+  int nvar = ICY + ny;
+  for (int i = lane; i < nlayer && !bad; i += kVicLanes) {
+    if (!std::isfinite(gamma[i * stride2])) bad = true;
+    for (int n = 0; n < nvar; ++n) {
+      int k = n * stride1 + i * stride2;
+      if (!std::isfinite(du[k]) || !std::isfinite(w[k])) bad = true;
+    }
+  }
+  if (vic_lane_any(mask, bad)) bits |= kVicInputNonfinite;
+
+  // ForwardSweep<2>, N > 4
+  auto unit = [&](int i, int k) {
+    Vector e = Vector::Zero();
+    if (i == k) e(N - 1) = 1;
+    return e;
+  };
+  auto fail = [&]() {  // vic_fail_column
+    if (lane == N)
+      for (int i = il; i <= iu; ++i)
+        delta[i].setConstant(std::numeric_limits<T>::quiet_NaN());
+    if (lane == 0) status[0] = static_cast<T>(bits | kVicSingular);
+  };
+  int indx[N];
+  Eigen::Matrix<T, N, N, Eigen::RowMajor> A;
+  Vector x, prev, rhs, s;
+  for (int i = il; i <= iu; ++i) {
+    if constexpr (rowscale) {
+      Matrix ai = a[i], bi = b[i], ci = c[i];
+      for (int r = 0; r < N; ++r)
+        s(r) = std::exp2(-std::round(std::log2(
+            std::fmax(std::fmax(ai.row(r).cwiseAbs().maxCoeff(),
+                                bi.row(r).cwiseAbs().maxCoeff()),
+                      std::fmax(ci.row(r).cwiseAbs().maxCoeff(), T(1e-30))))));
+    }
+    Matrix const bi = b[i];
+    if (lane < N) {  // the eliminated column j of a[i]
+      x = a[i].col(lane);
+      if (i > il) x -= bi * prev;
+      for (int r = 0; r < N; ++r) sh[(i & 1) * N * N + lane * N + r] = x(r);
+    } else if (lane == N) {
+      rhs(0) = du[IDN * stride1 + i * stride2];
+      for (int n = 0; n < ny; ++n)
+        rhs(0) += du[(ICY + n) * stride1 + i * stride2];
+      rhs(0) /= dt;
+      rhs(1) = du[(IVX + dir) * stride1 + i * stride2] / dt;
+      rhs(2) = du[(IVX + (IVY - IVX + dir) % 3) * stride1 + i * stride2] / dt;
+      rhs(3) = du[(IVX + (IVZ - IVX + dir) % 3) * stride1 + i * stride2] / dt;
+      rhs(4) = du[IPR * stride1 + i * stride2] / dt;
+    }
+    vic_lane_sync(mask);
+    // every lane has read a[i] (the row scales) before a lane writes it
+    if (lane < N) a[i].col(lane) = x;
+    for (int r = 0; r < N; ++r)
+      for (int q = 0; q < N; ++q) A(r, q) = sh[(i & 1) * N * N + q * N + r];
+    for (int n = 0; n < N; ++n) indx[n] = n;
+    if constexpr (rowscale) A = s.asDiagonal() * A;
+    if (ludcmp<T, N, !rowscale>(A, indx) == 0) return fail();  // every lane
+    // this lane's column of solved
+    if (lane < N) {
+      x = c[i].col(lane);
+    } else if (i > il) {
+      x = (lane == N ? rhs : unit(i, lane == N + 1 ? k0 : k1)) - bi * prev;
+    } else {
+      x = lane == N ? rhs : unit(i, lane == N + 1 ? k0 : k1);
+    }
+    if constexpr (rowscale) x = s.asDiagonal() * x;
+    // lubksb, this column
+    for (int r = 0; r < N; ++r) {
+      int ip = indx[r];
+      if (ip != r) {
+        T tmp = x(ip);
+        x(ip) = x(r);
+        x(r) = tmp;
+      }
+      for (int q = 0; q < r; ++q) x(r) -= A(r, q) * x(q);
+    }
+    for (int r = N - 1; r >= 0; --r) {
+      for (int q = r + 1; q < N; ++q) x(r) -= A(r, q) * x(q);
+      x(r) /= A(r, r);
+    }
+    bad = false;
+    for (int r = 0; r < N; ++r)
+      if (!std::isfinite(x(r))) bad = true;
+    if (vic_lane_any(mask, bad)) return fail();
+    // stored as solved; ForwardSweep's re-test of these values cannot differ
+    if (lane < N)
+      a[i].col(lane) = x;
+    else
+      v[i] = x;
+    prev = x;
+  }
+  vic_lane_sync(mask);  // a and the vectors, for every lane
+
+  // vic_backward_substitute: each vector on its own lane
+  if (lane >= N) {
+    bool f = true;
+    for (int r = 0; r < N; ++r)
+      if (!std::isfinite(v[il](r))) f = false;
+    if (f) {
+      Vector next = v[iu];
+      for (int i = iu - 1; i >= il; --i) {
+        Matrix const ai = a[i];
+        Vector vi = v[i];
+        vi -= ai * next;
+        v[i] = vi;
+        next = vi;
+      }
+    }
+  }
+  vic_lane_sync(mask);
+
+  // vic_woodbury_column: every lane forms the same 2x2 correction, then the
+  // lanes update the layers in turn
+  T kt0 = -vic_op<T>(p, kVicKt0)[0] / T(dt);  // a tensor / a scalar, in T
+  T kt1 = -vic_op<T>(p, kVicKt1)[0] / T(dt);
+  kt0 = kt0 * vic_op<T>(p, kVicFluid0)[0];
+  kt1 = kt1 * vic_op<T>(p, kVicFluid1)[0];
+  int i0 = 2, i1 = nlayer - 3;
+  T m00 = T(1.) + kt0 * z0[i0](0), m01 = kt0 * z1[i0](0);
+  T m10 = kt1 * z0[i1](0), m11 = T(1.) + kt1 * z1[i1](0);
+  T r0 = kt0 * delta[i0](0), r1 = kt1 * delta[i1](0);
+  T det = m00 * m11 - m01 * m10;
+  T al0 = (m11 * r0 - m01 * r1) / det, al1 = (m00 * r1 - m10 * r0) / det;
+  vic_lane_sync(mask);  // delta[i0], delta[i1] read before they change
+  bad = false;
+  for (int i = lane; i < nlayer; i += kVicLanes) {
+    for (int row = 0; row < N; ++row) {
+      delta[i](row) -= z0[i](row) * al0;
+      delta[i](row) -= z1[i](row) * al1;
+    }
+    for (int row = 0; row < N; ++row)
+      if (!std::isfinite(delta[i](row))) bad = true;
+  }
+  if (vic_lane_any(mask, bad)) bits |= kVicResultNonfinite;
+  if (lane == 0) status[0] = static_cast<T>(bits);
+}
+
 //! the redistribution's serial column pass, per fluid segment: constituents
 //! (and, for the partial matrix, the tangential momenta). It writes mass_fix
 //! and the m_t rows of du, which vic_redistribute_one does not touch.
@@ -275,6 +469,17 @@ void vic_stage_run(at::TensorIterator& iter, VicLayout L,
           });
       break;
     case VicStage::solve:
+      if constexpr (Launch::kLanes && N == 5) {
+        if (prm.woodbury) {  // kVicLanes threads per column
+          Launch::template lanes<20, T, N>(
+              iter, [=] DISPATCH_MACRO(char* const* p, int lane, unsigned mask,
+                                       T* sh) {
+                double dt = dt_device ? *dt_device : host_dt;
+                vic_solve_column_lanes<T, N>(p, L, dt, dir, lane, mask, sh);
+              });
+          break;
+        }
+      }
       if (prm.woodbury)  // 32 threads per block: more registers per thread,
                          // and the few columns spread over every SM
         Launch::template columns<20, 32>(

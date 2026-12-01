@@ -17,6 +17,7 @@ namespace snap {
 //! parallel, each one serially, its cells in order
 struct CpuColumns {
   static constexpr bool kLayers = false;
+  static constexpr bool kLanes = false;  // no lane-split solve
 
   template <int NOPS, int NT = 0, typename F>
   static void columns(at::TensorIterator& iter, F const& f) {
