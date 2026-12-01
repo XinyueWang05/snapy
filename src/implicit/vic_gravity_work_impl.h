@@ -17,11 +17,10 @@ namespace snap {
 //! GravityWork's face weights (0.25 each on a uniform Cartesian grid); always
 //! booked (V3 I-8: no kVicFaceWork switch; with grav 0 the rows add zeros).
 //! lower and upper are taken by value: as local copies, the CUDA build
-//! rounds these rows as the two copies this replaces did.
-template <typename T, int N>
-DISPATCH_MACRO void vic_gravity_work_rows(Eigen::Matrix<T, N, N>& a,
-                                          Eigen::Matrix<T, N, N>& b,
-                                          Eigen::Matrix<T, N, N>& c,
+//! rounds these rows as the two copies this replaces did. a, b, c are
+//! Matrix<T, N, N> or a Layers block's map (vic_layers.h).
+template <typename T, int N, class MA = Eigen::Matrix<T, N, N>>
+DISPATCH_MACRO void vic_gravity_work_rows(MA&& a, MA&& b, MA&& c,
                                           Eigen::Matrix<T, 1, N> const& am,
                                           Eigen::Matrix<T, 1, N> const& ap,
                                           int e, int m, double grav, T lower,

@@ -191,11 +191,24 @@ void ImplicitHydroImpl::ensure_workspace(at::IntArrayRef wshape,
       t.set_data(torch::empty(shape, wopts));
     }
   };
+  // the column solve's blocks (vic_layers.h): on CUDA layer-major with the
+  // column innermost, so a warp's columns read one entry side by side; the
+  // logical shape (and every view of it) is the same
+  bool layers = wopts.device().is_cuda();
+  auto maybe_resize_blocks = [&](torch::Tensor& t,
+                                 std::vector<int64_t> const& shape) {
+    int64_t ls = layers ? shape[1] * shape[2] : 1;
+    if (needs_reset(t, shape) || t.stride(3) != ls)
+      t.set_data(layers ? torch::empty({shape[3], shape[1], shape[2]}, wopts)
+                              .permute({1, 2, 0})
+                              .unsqueeze(0)
+                        : torch::empty(shape, wopts));
+  };
 
-  maybe_resize(_a, abc_shape);
-  maybe_resize(_b, abc_shape);
-  maybe_resize(_c, abc_shape);
-  maybe_resize(_delta, delta_shape);
+  maybe_resize_blocks(_a, abc_shape);
+  maybe_resize_blocks(_b, abc_shape);
+  maybe_resize_blocks(_c, abc_shape);
+  maybe_resize_blocks(_delta, delta_shape);
   maybe_resize(_du0, wshape.vec());
   maybe_resize(_corr, wshape.vec());
   maybe_resize(_mass_corr, wshape.vec());
@@ -475,6 +488,10 @@ torch::Tensor ImplicitHydroImpl::forward_masked(
     }
     prm.grav = grav1;
     prm.dir = dir;
+    prm.lstride = _a.stride(3);  // z0, z1 are empty_like(_delta)
+    TORCH_CHECK(_b.stride(3) == prm.lstride && _c.stride(3) == prm.lstride &&
+                    _delta.stride(3) == prm.lstride,
+                "[ImplicitHydro] the VIC blocks differ in layer stride");
     return prm;
   };
   at::native::vic_stage(du.device().type(), iter, stage(VicStage::assemble, 0));
@@ -491,6 +508,8 @@ torch::Tensor ImplicitHydroImpl::forward_masked(
     // each column (V3 I-5), with its wall coefficients one value per column
     int nx2 = pcoord->options->nx2(), nx3 = pcoord->options->nx3();
     auto z0 = torch::empty_like(_delta), z1 = torch::empty_like(_delta);
+    TORCH_CHECK(z0.strides() == _delta.strides(),
+                "[ImplicitHydro] z0, z1 need delta's layout");
     auto one = torch::ones({}, w.options());
     auto it =
         vic_config()

@@ -41,6 +41,9 @@ struct VicParams {
   //! serves every dt; null: the host dt above
   double const* dt_device = nullptr;
   int dir = 0;
+  //! the layer stride of a, b, c, delta (and z0, z1), in elements
+  //! (vic_layers.h): the number of columns on CUDA, 1 on a CPU
+  int64_t lstride = 1;
 };
 
 }  // namespace snap

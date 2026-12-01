@@ -25,15 +25,17 @@ namespace snap {
 
 // K = 2 (Woodbury): the same factorisation also sweeps two unit right-hand
 // sides, e_E at cells k0 and k1, into z0 and z1 (forward-eliminated; the
-// caller back-substitutes them with a, as for delta)
-template <int K = 0, typename T, int N>
-bool DISPATCH_MACRO
-ForwardSweep(Eigen::Matrix<T, N, N>* a, Eigen::Matrix<T, N, N>* b,
-             Eigen::Matrix<T, N, N>* c, Eigen::Matrix<T, N, 1>* delta, T* du,
-             double dt, int il, int iu, int dir, int ny, int stride1,
-             int stride2, bool first_block, bool last_block,
-             bool rhs_in_delta = false, Eigen::Matrix<T, N, 1>* z0 = nullptr,
-             Eigen::Matrix<T, N, 1>* z1 = nullptr, int k0 = 0, int k1 = 0) {
+// caller back-substitutes them with a, as for delta). a, b, c (MA) and delta,
+// z0, z1 (MV) are Matrix* or their Layers (vic_layers.h)
+template <int K = 0, typename T, class MA, class MV>
+bool DISPATCH_MACRO ForwardSweep(MA a, MA b, MA c, MV delta, T* du, double dt,
+                                 int il, int iu, int dir, int ny, int stride1,
+                                 int stride2, bool first_block, bool last_block,
+                                 bool rhs_in_delta = false, MV z0 = MV(),
+                                 MV z1 = MV(), int k0 = 0, int k1 = 0) {
+  constexpr int N = vic_block_t<MA>::RowsAtCompileTime;
+  static_assert(std::is_same_v<vic_block_t<MA>, Eigen::Matrix<T, N, N>> &&
+                std::is_same_v<vic_block_t<MV>, Eigen::Matrix<T, N, 1>>);
   Eigen::Matrix<T, N, 1> rhs;
   auto unit = [&](int i, int k) {
     Eigen::Matrix<T, N, 1> e = Eigen::Matrix<T, N, 1>::Zero();
