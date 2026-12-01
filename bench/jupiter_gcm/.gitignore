@@ -1,0 +1,3 @@
+runs/
+gcm_bench.*
+!gcm_bench.cpp
