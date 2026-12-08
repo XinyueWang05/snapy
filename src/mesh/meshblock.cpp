@@ -12,6 +12,7 @@
 
 // snap
 #include <kintera/species.hpp>
+#include <kintera/thermo/thermo.hpp>
 #include <snap/chemistry/chemistry_source.hpp>
 #include <snap/coord/coord_utils.hpp>
 #include <snap/coord/gnomonic_equiangle.hpp>
@@ -410,6 +411,39 @@ void MeshBlockImpl::build_reference_column(torch::Tensor const &hydro_w) {
   auto col = snap::build_reference_column(
       phydro->options->refcol(), co->global_x1f(), co->x1f_ghosts(),
       phydro->options->grav()->grav1(), inv_rf, (gamma - 1.) / gamma, names);
+  // CANOE-79: a column with reacting species is equilibrated once by
+  // kintera's solve, in FP64 before the slice and cast, at fixed rho and
+  // e = W->I (the IPR row of W->U at rest); p and T follow from (rho, e, y)
+  auto const &th = phydro->options->eos()->thermo();
+  if (ny > 0 && th && th->reactions().size() > 0) {
+    int n = col.rho_c.size(0);
+    auto w = torch::zeros({nvar, 1, 1, n}, f64);
+    auto energy = [&](torch::Tensor const &p) {
+      w[IDN].copy_(col.rho_c.view({1, 1, n}));
+      w[IPR].copy_(p.view({1, 1, n}));
+      w.narrow(0, ICY, ny).copy_(col.yfrac.view({ny, 1, 1, n}));
+      return peos->compute("W->I", {w}).view({n}).clone();
+    };
+    auto rows = [&] {
+      return torch::cat({(col.rho_c * (1. - col.yfrac.sum(0))).unsqueeze(0),
+                         col.rho_c * col.yfrac});
+    };
+    auto e = energy(col.pres_c);
+    auto eq = thermo()->equilibrate_reference(rows(), e);
+    col.yfrac = eq.narrow(0, 1, ny) / col.rho_c;  // the builder's rho kept
+    auto e0 = energy(torch::zeros_like(e));       // W->I is linear in p
+    col.pres_c = (e - e0) / (energy(torch::ones_like(e)) - e0);
+    e = energy(col.pres_c);
+    col.temp_c = peos->compute("W->T", {w}).view({n}).clone();
+    // the setup refusal: the stored column's own increment, kintera's bound
+    auto inc = thermo()->equilibrate_reference(rows(), e) - rows();
+    double rel = (inc.abs().amax(0) / col.rho_c).max().item<double>();
+    TORCH_CHECK(rel <= kintera::ThermoYImpl::kReferenceIncrementBound,
+                "dynamics: perturbation is refused: the reference column is "
+                "not equilibrated: its own adjustment moves a species row by ",
+                rel, " of the cell density, above kintera's bound ",
+                kintera::ThermoYImpl::kReferenceIncrementBound);
+  }
   auto [cells, faces] = column_slice(col, *co);
   phydro->pref->set("column_faces", faces);
   phydro->pref->set("column_cells", cells);

@@ -8,6 +8,7 @@
 #include <fstream>
 #include <limits>
 
+#include <kintera/thermo/thermo.hpp>
 #include <snap/snap.h>
 
 #include <snap/coord/coordinate.hpp>
@@ -75,6 +76,21 @@ Variables initialize(MeshBlock block, double bubble) {
   Variables vars{{"hydro_w", w}};
   block->initialize(vars);
   return vars;
+}
+
+//! max over cells of the stored column's own adjustment, |drho_i| / rho,
+//! with its rows and e first rounded to `dtype` (CANOE-79)
+double own_increment(MeshBlock block, torch::Dtype dtype) {
+  auto c = block->phydro->column_cells().to(dtype).to(torch::kFloat64);
+  int ny = c.size(0) - 3, n = c.size(1);
+  auto w = torch::zeros({ny + ICY, 1, 1, n}, torch::kFloat64);
+  w[IDN] = c[0].view({1, 1, n}), w[IPR] = c[1].view({1, 1, n});
+  w.narrow(0, ICY, ny) = c.narrow(0, 3, ny).view({ny, 1, 1, n});
+  auto e = block->phydro->peos->compute("W->I", {w}).view({n}).to(dtype);
+  auto rows = torch::cat({(c[0] * (1. - c.narrow(0, 3, ny).sum(0))).unsqueeze(0),
+                          c[0] * c.narrow(0, 3, ny)});
+  auto inc = block->thermo()->equilibrate_reference(rows, e.to(torch::kFloat64)) - rows;
+  return (inc.abs().amax(0) / c[0]).max().item<double>();
 }
 
 //! the restart file `block` writes at t = 0, in a fresh directory
@@ -167,8 +183,9 @@ TEST_P(SameBits, on_every_block_whatever_the_initial_state) {
       auto t = total.index(in)[row];
       EXPECT_LE(((sum[row] - t).abs() / t.abs()).max().item<double>(), 1.e-14);
     }
+    // the deck's water, now vapor + condensate after the equilibration
     auto y = 1.e-2 - 9.e-3 * (block->pcoord->x1v / 6.4e3).clamp(0., 1.);
-    EXPECT_LE((col[b][3] - y).abs().max().item<double>(), 1.e-17);
+    EXPECT_LE((col[b][3] + col[b][4] - y).abs().max().item<double>(), 1.e-16);
   }
   EXPECT_TRUE(torch::equal(u0[0], u0[1]));
   EXPECT_TRUE(torch::equal(col[0], col[1]));
@@ -197,6 +214,18 @@ TEST(ReferenceColumn, restart_round_trip_is_bitwise) {
   EXPECT_TRUE(torch::equal(b->phydro->column_faces(), a->phydro->column_faces()));
   EXPECT_TRUE(torch::equal(b->phydro->u_ref(), a->phydro->u_ref()));
   EXPECT_TRUE(torch::equal(vb.at("hydro_u"), va.at("hydro_u")));
+  // the equilibrated column stays under kintera's bound across the restart
+  double eps = std::numeric_limits<double>::epsilon();
+  double bound = kintera::ThermoYImpl::kReferenceIncrementBound;
+  double rels[3] = {own_increment(a, torch::kFloat64),
+                    own_increment(b, torch::kFloat64),
+                    own_increment(b, torch::kFloat32)};
+  for (auto [name, r] : {std::pair{"setup", rels[0]}, {"restart", rels[1]},
+                         {"FP32 cast", rels[2]}})
+    std::printf("own increment, %s: %.3e of rho = %.1f eps64 (64 eps %.3e, "
+                "bound %.3e)\n", name, r, r / eps, 64. * eps, bound);
+  EXPECT_LE(rels[0], bound);
+  EXPECT_EQ(rels[1], rels[0]);
   std::remove(path.c_str());
 }
 
