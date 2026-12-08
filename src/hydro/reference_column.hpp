@@ -25,13 +25,10 @@ struct CoordinateOptionsImpl;
 struct ReferenceColumnOptionsImpl {
   static std::shared_ptr<ReferenceColumnOptionsImpl> from_yaml(
       YAML::Node const& node);
-  std::shared_ptr<ReferenceColumnOptionsImpl> clone() const {
-    return std::make_shared<ReferenceColumnOptionsImpl>(*this);
-  }
 
-  double pressure = 0.;            //!< p at the global x1min face [Pa]
-  double reference_pressure = 0.;  //!< p0 of theta [Pa] (0: pressure)
-  std::vector<double> height;      //!< x1 of the table rows [m]
+  double pressure = 0.;             //!< p at the global x1min face [Pa]
+  double reference_pressure = 0.;   //!< p0 of theta [Pa] (0: pressure)
+  std::vector<double> height;       //!< x1 of the table rows [m]
   std::vector<double> temperature;  //!< T [K], or ...
   std::vector<double> theta;        //!< ... potential temperature [K]
   //! species mass fractions of the total density, by species name

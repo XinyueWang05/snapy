@@ -160,11 +160,14 @@ double MeshBlockImpl::_init_from_restart(Variables &vars, std::string fname) {
                   "' with hydro_ref and the anomaly metadata); it was not "
                   "written by a perturbation run");
     auto dev = vars.at("hydro_u").device();
-    phydro->pref->set("column_cells", data.at(kHydroReferenceColumn[0]).to(dev));
-    phydro->pref->set("column_faces", data.at(kHydroReferenceColumn[1]).to(dev));
-    TORCH_CHECK(phydro->column_cells().size(1) == pcoord->options->nc1() &&
-                    phydro->column_faces().size(0) == pcoord->options->nc1() + 1,
-                "restart: the reference column does not fit this block");
+    phydro->pref->set("column_cells",
+                      data.at(kHydroReferenceColumn[0]).to(dev));
+    phydro->pref->set("column_faces",
+                      data.at(kHydroReferenceColumn[1]).to(dev));
+    TORCH_CHECK(
+        phydro->column_cells().size(1) == pcoord->options->nc1() &&
+            phydro->column_faces().size(0) == pcoord->options->nc1() + 1,
+        "restart: the reference column does not fit this block");
   }
   if (phydro->anomaly()) {
     auto &hydro_u = vars.at("hydro_u");

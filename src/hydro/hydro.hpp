@@ -234,18 +234,12 @@ class HydroImpl : public torch::nn::Cloneable<HydroImpl> {
 
   //! anomaly storage is on for this block
   bool fp32() const { return options->precision() == "float32"; }
-  bool anomaly() const {
-    return options->anomaly() || options->perturbation();
-  }
+  bool anomaly() const { return options->anomaly() || options->perturbation(); }
   //! the static column of dynamics.perturbation, this block's x1 slice:
   //! "column_cells" (3 + ny, nc1) rows rho, p, T, then the species mass
-  //! fractions; "column_faces" (nc1 + 1) the face pressures (undefined if none)
-  torch::Tensor column_cells() const {
-    return pref ? pref->get("column_cells") : torch::Tensor();
-  }
-  torch::Tensor column_faces() const {
-    return pref ? pref->get("column_faces") : torch::Tensor();
-  }
+  //! fractions; "column_faces" (nc1 + 1) the face pressures; needs pref
+  torch::Tensor column_cells() const { return pref->get("column_cells"); }
+  torch::Tensor column_faces() const { return pref->get("column_faces"); }
   //! the reference has been built (anomaly on and initialization done)
   bool has_reference() const { return pref && pref->has("u0"); }
   //! rows {IDN, IPR} of the conserved reference (undefined if none)
