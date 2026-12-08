@@ -2,15 +2,13 @@
 // std::filesystem is avoided: its symbols clash with libtorch's copy here.
 #include <dirent.h>
 #include <gtest/gtest.h>
+#include <snap/snap.h>
 #include <unistd.h>
 #include <yaml-cpp/yaml.h>
 
 #include <fstream>
-#include <limits>
-
 #include <kintera/thermo/thermo.hpp>
-#include <snap/snap.h>
-
+#include <limits>
 #include <snap/coord/coordinate.hpp>
 #include <snap/hydro/reference_column.hpp>
 #include <snap/layout/layout.hpp>
@@ -71,7 +69,8 @@ Variables initialize(MeshBlock block, double bubble) {
                         torch::kFloat64);
   auto z = c->x1v.view({1, 1, -1});
   w[IPR] = (1.e5 * torch::exp(-z / (kRd * 290. / 9.8))).expand_as(w[IPR]);
-  w[IDN] = w[IPR] / (kRd * 290.) * (1. + bubble * (z > 2.e3).to(torch::kFloat64));
+  w[IDN] =
+      w[IPR] / (kRd * 290.) * (1. + bubble * (z > 2.e3).to(torch::kFloat64));
   w[ICY].fill_(5.e-3);
   Variables vars{{"hydro_w", w}};
   block->initialize(vars);
@@ -87,9 +86,12 @@ double own_increment(MeshBlock block, torch::Dtype dtype) {
   w[IDN] = c[0].view({1, 1, n}), w[IPR] = c[1].view({1, 1, n});
   w.narrow(0, ICY, ny) = c.narrow(0, 3, ny).view({ny, 1, 1, n});
   auto e = block->phydro->peos->compute("W->I", {w}).view({n}).to(dtype);
-  auto rows = torch::cat({(c[0] * (1. - c.narrow(0, 3, ny).sum(0))).unsqueeze(0),
-                          c[0] * c.narrow(0, 3, ny)});
-  auto inc = block->thermo()->equilibrate_reference(rows, e.to(torch::kFloat64)) - rows;
+  auto rows =
+      torch::cat({(c[0] * (1. - c.narrow(0, 3, ny).sum(0))).unsqueeze(0),
+                  c[0] * c.narrow(0, 3, ny)});
+  auto inc =
+      block->thermo()->equilibrate_reference(rows, e.to(torch::kFloat64)) -
+      rows;
   return (inc.abs().amax(0) / c[0]).max().item<double>();
 }
 
@@ -167,7 +169,8 @@ TEST_P(SameBits, on_every_block_whatever_the_initial_state) {
         column_slice(dry(op->global_x1f(), op->x1f_ghosts()), *op);
     EXPECT_EQ(cells.size(1), op->nx1() + 2 * op->nghost());
     EXPECT_TRUE(torch::equal(cells, cells0.narrow(1, op->ix1(), op->nc1())));
-    EXPECT_TRUE(torch::equal(faces, faces0.narrow(0, op->ix1(), op->nc1() + 1)));
+    EXPECT_TRUE(
+        torch::equal(faces, faces0.narrow(0, op->ix1(), op->nc1() + 1)));
   }
   auto path = deck("same_bits");
   torch::Tensor u0[2], col[2];
@@ -177,7 +180,8 @@ TEST_P(SameBits, on_every_block_whatever_the_initial_state) {
     u0[b] = block->phydro->u_ref().clone();
     col[b] = block->phydro->column_cells().clone();
     auto in = block->part({0, 0, 0}, PartOptions().exterior(false));
-    auto total = block->phydro->peos->compute("W->U", {vars["hydro_w"].clone()});
+    auto total =
+        block->phydro->peos->compute("W->U", {vars["hydro_w"].clone()});
     auto sum = block->phydro->total_u(vars["hydro_u"]).index(in);
     for (int row : {(int)IDN, (int)IPR}) {
       auto t = total.index(in)[row];
@@ -210,8 +214,10 @@ TEST(ReferenceColumn, restart_round_trip_is_bitwise) {
   auto b = make_block(path);
   Variables vb;
   b->initialize(vb, r.file.c_str());
-  EXPECT_TRUE(torch::equal(b->phydro->column_cells(), a->phydro->column_cells()));
-  EXPECT_TRUE(torch::equal(b->phydro->column_faces(), a->phydro->column_faces()));
+  EXPECT_TRUE(
+      torch::equal(b->phydro->column_cells(), a->phydro->column_cells()));
+  EXPECT_TRUE(
+      torch::equal(b->phydro->column_faces(), a->phydro->column_faces()));
   EXPECT_TRUE(torch::equal(b->phydro->u_ref(), a->phydro->u_ref()));
   EXPECT_TRUE(torch::equal(vb.at("hydro_u"), va.at("hydro_u")));
   // the equilibrated column stays under kintera's bound across the restart
@@ -220,10 +226,13 @@ TEST(ReferenceColumn, restart_round_trip_is_bitwise) {
   double rels[3] = {own_increment(a, torch::kFloat64),
                     own_increment(b, torch::kFloat64),
                     own_increment(b, torch::kFloat32)};
-  for (auto [name, r] : {std::pair{"setup", rels[0]}, {"restart", rels[1]},
+  for (auto [name, r] : {std::pair{"setup", rels[0]},
+                         {"restart", rels[1]},
                          {"FP32 cast", rels[2]}})
-    std::printf("own increment, %s: %.3e of rho = %.1f eps64 (64 eps %.3e, "
-                "bound %.3e)\n", name, r, r / eps, 64. * eps, bound);
+    std::printf(
+        "own increment, %s: %.3e of rho = %.1f eps64 (64 eps %.3e, "
+        "bound %.3e)\n",
+        name, r, r / eps, 64. * eps, bound);
   EXPECT_LE(rels[0], bound);
   EXPECT_EQ(rels[1], rels[0]);
   std::remove(path.c_str());
@@ -240,18 +249,20 @@ TEST_P(Refused, naming_the_reason) {
   auto path = deck(name, patch);
   try {
     if (std::string(name) == "restart_without_column") {
-      auto run = deck("run", "{dynamics: {perturbation: false, anomaly: true}}");
+      auto run =
+          deck("run", "{dynamics: {perturbation: false, anomaly: true}}");
       auto a = make_block(run);
       Restart r(a, initialize(a, 0.));
       std::remove(run.c_str());
       Variables vb;
       make_block(path)->initialize(vb, r.file.c_str());
     } else {
-      make_block(path);
+      initialize(make_block(path), 0.);
     }
     ADD_FAILURE() << name << ": accepted";
   } catch (c10::Error const& e) {
-    EXPECT_NE(std::string(e.what()).find(reason), std::string::npos) << e.what();
+    EXPECT_NE(std::string(e.what()).find(reason), std::string::npos)
+        << e.what();
   }
   std::remove(path.c_str());
 }
@@ -272,6 +283,10 @@ INSTANTIATE_TEST_SUITE_P(
         Refusal{"gravity_not_along_x1",
                 "{forcing: {const-gravity: {grav1: -9.8, grav2: -1.}}}",
                 "gravity along -x1 only"},
+        Refusal{"unequilibrated_column",
+                "{dynamics: {equation-of-state: {type: ideal-moist, uv-solver: "
+                "kkt, max-iter: 1}}}",
+                "perturbation is refused: the reference column is not"},
         Refusal{"non_ideal_moist",
                 "{reactions: '-', species: [{name: dry, composition: {N: 2}, "
                 "cv_R: 2.5}], dynamics: {equation-of-state: {type: ideal-gas, "

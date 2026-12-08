@@ -30,8 +30,7 @@ ReferenceColumnOptions ReferenceColumnOptionsImpl::from_yaml(
   op->theta = vec("potential-temperature");
   if (node["mass-fractions"])
     op->mass_fractions =
-        node["mass-fractions"]
-            .as<std::map<std::string, std::vector<double>>>();
+        node["mass-fractions"].as<std::map<std::string, std::vector<double>>>();
   return op;
 }
 
@@ -57,8 +56,9 @@ ReferenceColumn build_reference_column(ReferenceColumnOptions const& op,
   std::string path = "dynamics/reference-column";
   TORCH_CHECK(op && op->pressure > 0., path, ": 'pressure' (at the global ",
               "x1min face) must be positive");
-  TORCH_CHECK(op->temperature.empty() != op->theta.empty(), path,
-              ": give exactly one of 'temperature' and 'potential-temperature'");
+  TORCH_CHECK(
+      op->temperature.empty() != op->theta.empty(), path,
+      ": give exactly one of 'temperature' and 'potential-temperature'");
   bool use_theta = !op->theta.empty();
   auto const& prof = use_theta ? op->theta : op->temperature;
   size_t nh = op->height.empty() ? 1 : op->height.size();
@@ -72,8 +72,8 @@ ReferenceColumn build_reference_column(ReferenceColumnOptions const& op,
     TORCH_CHECK(f.size() == nh, path, ": '", name, "' has ", f.size(),
                 " values for ", nh, " heights");
   }
-  double p0 = op->reference_pressure > 0. ? op->reference_pressure
-                                          : op->pressure;
+  double p0 =
+      op->reference_pressure > 0. ? op->reference_pressure : op->pressure;
   TORCH_CHECK(grav1 < 0., path, ": needs gravity along -x1 (grav1 < 0)");
 
   auto zf = x1f.to(torch::kFloat64).contiguous();
@@ -124,8 +124,8 @@ std::pair<torch::Tensor, torch::Tensor> column_slice(
     ReferenceColumn const& col, CoordinateOptionsImpl const& co) {
   TORCH_CHECK(co.nx1() > 1, "reference column: needs more than one x1 cell");
   int f0 = co.ix1() - co.nghost() + co.x1f_ghosts(), nc1 = co.nc1();
-  auto cells = torch::cat({torch::stack({col.rho_c, col.pres_c, col.temp_c}),
-                           col.yfrac});
+  auto cells = torch::cat(
+      {torch::stack({col.rho_c, col.pres_c, col.temp_c}), col.yfrac});
   return {cells.narrow(1, f0, nc1).clone(),
           col.pres_f.narrow(0, f0, nc1 + 1).clone()};
 }

@@ -59,10 +59,7 @@ options:
     type: bool
     default: false
     python: false
-    doc: >
-      Store hydro_u about the static hydrostatic column of
-      dynamics/reference-column (CANOE-77), never sampled from the initial
-      state. Refused without that column. Off: every path is unchanged.
+    doc: "Store hydro_u about the hydrostatic column of dynamics/reference-column (CANOE-77); refused without it."
   - {name: perturbation_flux, key: perturbation-flux, type: bool, default: false, doc: "Split pressure into a reference and perturbation in the face flux and apply the reference gradient separately. With false the flux carries total pressure, including in mixed precision."}
   - name: level_set_velocity
     key: level-set-velocity
