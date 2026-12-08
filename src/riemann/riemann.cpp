@@ -195,10 +195,24 @@ torch::Tensor RiemannSolverImpl::forward_perturbations(
     torch::Tensor wl, torch::Tensor wr, int dim, torch::Tensor flx,
     torch::Tensor reference_pressure, torch::Tensor face_pressure_delta,
     torch::Tensor central) {
-  TORCH_CHECK(kind == RiemannKind::hllc,
-              "Riemann solver perturbations need hllc, not ", options->type());
-  TORCH_CHECK(reference_pressure.defined(),
-              "HLLC perturbations require a shared face pressure background");
+  TORCH_CHECK(kind == RiemannKind::hllc || kind == RiemannKind::lmars,
+              "Riemann solver perturbations need hllc or lmars, not ",
+              options->type());
+  TORCH_CHECK(
+      reference_pressure.defined(),
+      "Riemann perturbations require a shared face pressure background");
+  if (kind == RiemannKind::lmars) {
+    // p* and u* are translation invariant in p at fixed rho c: solve on
+    // totals, then take the background's share out of the momentum flux
+    auto ref = reference_pressure.to(wl.options()).expand_as(wl[IPR]);
+    wl = wl.clone(), wr = wr.clone();
+    wl[IPR] += ref, wr[IPR] += ref;
+    auto out = solve(wl, wr, dim, flx, face_pressure_delta, {}, central);
+    flx[IPR - dim] -= ref;
+    if (face_pressure_delta.defined() && face_pressure_delta.numel())
+      face_pressure_delta -= ref;
+    return out;
+  }
   TORCH_CHECK(!central.defined() || central.scalar_type() == flx.scalar_type(),
               "riemann.central must have the flux dtype");
   return solve(wl, wr, dim, flx, face_pressure_delta, reference_pressure,

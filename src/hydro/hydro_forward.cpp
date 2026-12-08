@@ -399,7 +399,7 @@ torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
       TORCH_WARN_ONCE("fewer than 4 x1 cells: wall ghosts stay mirrored");
     wall4[f] = wall4[f] && i1 - i0 >= 3;
   }
-  bool split_flux = options->perturbation_flux();
+  bool split_flux = options->perturbation_flux() || options->perturbation();
   IdealMoistPerturbations perturb;
   torch::Tensor raw_primitive;
   if (split_flux) {
@@ -407,8 +407,14 @@ torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
     TORCH_CHECK(
         w.scalar_type() == torch::kFloat64,
         "perturbation-flux currently requires FP64 compute (M4 enables FP32)");
-    perturb = dynamic_cast<IdealMoistImpl&>(*peos).perturbations(
-        u, /*defer_check=*/true);
+    if (auto* moist = dynamic_cast<IdealMoistImpl*>(peos.get())) {
+      perturb = moist->perturbations(u, /*defer_check=*/true);
+    } else {  // ideal gas (Cartesian): rho' and p' = (gamma - 1)(E' - K)
+      auto r = u_ref_like(u);
+      double gm1 = options->eos()->gammad() - 1.;
+      auto ke = 0.5 * u.narrow(0, IVX, 3).square().sum(0) / (r[0] + u[IDN]);
+      perturb = {r[0], gm1 * r[1], u[IDN], gm1 * (u[IPR] - ke)};
+    }
     if (options->conversion_order() == 4) raw_primitive = w.clone();
   }
   // x1 point values u - L u, the primitives there, and back to cell averages:
@@ -565,7 +571,36 @@ torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
       Exchange(pmb).x1_rows({wx1}, pmb->pcoord->il(), false, kTagPlainMeans);
     }
     torch::Tensor wtmp;
-    if (wb_x1) {
+    if (options->perturbation()) {
+      // static column (CANOE-77/82): reconstruct rho', u and p' with no
+      // scan; x1 ghosts at a reflecting wall take rho', p' by even parity
+      auto wp = wx1.clone();
+      wp[IDN] = perturb.density_delta, wp[IPR] = perturb.pressure_delta;
+      int il = pmb->pcoord->il(), iu = pmb->pcoord->iu();
+      for (int f : {0, 1}) {
+        if (!(f ? phys_x1outer : phys_x1inner) ||
+            !is_reflecting(pmb->options->bfuncs()[f]))
+          continue;
+        for (int k = 1; k <= pmb->pcoord->options->nghost(); ++k)
+          for (int row : {(int)IDN, (int)IPR})
+            wp[row]
+                .select(-1, f ? iu + k : il - k)
+                .copy_(wp[row].select(-1, f ? iu + 1 - k : il + k - 1));
+      }
+      wtmp = precon1->forward(wp, DIM1, /*floor=*/false);
+      // face totals for c and h: rho_h at a face is the mean of its cells
+      auto rc = column_cells()[0].to(wtmp.options());
+      auto below =
+          torch::cat({rc.narrow(0, 0, 1), rc.narrow(0, 0, rc.size(0) - 1)});
+      wtmp.select(1, IDN) += (0.5 * (rc + below)).view({1, 1, -1});
+      pressure_base1 = column_faces()
+                           .narrow(0, 0, rc.size(0))
+                           .to(w.options())
+                           .view({1, 1, -1})
+                           .expand_as(w[IPR])
+                           .contiguous();
+      background_force1 = torch::zeros_like(w[IPR]);
+    } else if (wb_x1) {
       ReferenceInput input{wx1, {}};
       if (split_flux) {
         input.rho0 = perturb.density0;
