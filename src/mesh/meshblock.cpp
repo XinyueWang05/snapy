@@ -416,8 +416,8 @@ void MeshBlockImpl::build_reference_column(torch::Tensor const &hydro_w) {
   // kintera's solve, in FP64 before the slice and cast, at fixed rho and
   // e = W->I (the IPR row of W->U at rest); p and T follow from (rho, e, y)
   auto const &th = phydro->options->eos()->thermo();
+  int n = col.rho_c.size(0);
   if (ny > 0 && th && th->reactions().size() > 0) {
-    int n = col.rho_c.size(0);
     auto w = torch::zeros({nvar, 1, 1, n}, f64);
     auto energy = [&](torch::Tensor const &p) {
       w[IDN].copy_(col.rho_c.view({1, 1, n}));
@@ -445,6 +445,11 @@ void MeshBlockImpl::build_reference_column(torch::Tensor const &hydro_w) {
                 rel, " of the cell density, above kintera's bound ",
                 kintera::ThermoYImpl::kReferenceIncrementBound);
   }
+  // CANOE-82 A1: how far the stored p_c is from the mean of its faces
+  auto mean = 0.5 * (col.pres_f.narrow(0, 0, n) + col.pres_f.narrow(0, 1, n));
+  SINFO(MeshBlock)
+      << "reference column: max |p_c - face mean| / p_c = "
+      << ((col.pres_c - mean).abs() / col.pres_c).max().item<double>() << "\n";
   auto [cells, faces] = column_slice(col, *co);
   phydro->pref->set("column_faces", faces);
   phydro->pref->set("column_cells", cells);

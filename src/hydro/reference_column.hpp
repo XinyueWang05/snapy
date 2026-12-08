@@ -30,8 +30,11 @@ struct ReferenceColumnOptionsImpl {
   double reference_pressure = 0.;   //!< p0 of theta [Pa] (0: pressure)
   std::vector<double> height;       //!< x1 of the table rows [m]
   std::vector<double> temperature;  //!< T [K], or ...
-  std::vector<double> theta;        //!< ... potential temperature [K]
-  //! species mass fractions of the total density, by species name
+  //! ... the dry potential temperature [K]: dry kappa = (gamma_d - 1) /
+  //! gamma_d and p0 = reference_pressure (CANOE-82 A3)
+  std::vector<double> theta;
+  //! species mass fractions of the total density, by species name, as in
+  //! snapy's primitive species rows (CANOE-82 A4; not mixing ratios)
   std::map<std::string, std::vector<double>> mass_fractions;
 };
 using ReferenceColumnOptions = std::shared_ptr<ReferenceColumnOptionsImpl>;

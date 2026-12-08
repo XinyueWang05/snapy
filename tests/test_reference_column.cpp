@@ -134,6 +134,9 @@ TEST_P(Hydrostatic, to_round_off) {
   std::printf("C1 residual: max %.2f ulp of p\n", ulps.max().item<double>());
   EXPECT_LE(ulps.max().item<double>(), 2.);
   EXPECT_EQ(c.pres_f[4].item<double>(), 1.e5);
+  std::printf(
+      "dry: max |p_c - face mean| / p_c = %.3e\n",
+      ((c.pres_c - 0.5 * (lo + hi)).abs() / c.pres_c).max().item<double>());
   EXPECT_TRUE(torch::equal(c.pres_c, 0.5 * (lo + hi)));
   auto zc = 0.5 * (x1f.narrow(0, 0, n) + x1f.narrow(0, 1, n));
   auto want = 300. + 12. * (zc / 6.4e3).clamp(0., 1.);
@@ -179,6 +182,11 @@ TEST_P(SameBits, on_every_block_whatever_the_initial_state) {
     auto vars = initialize(block, 0.01 * b);
     u0[b] = block->phydro->u_ref().clone();
     col[b] = block->phydro->column_cells().clone();
+    auto f = block->phydro->column_faces();
+    auto mean =
+        0.5 * (f.narrow(0, 0, f.size(0) - 1) + f.narrow(0, 1, f.size(0) - 1));
+    std::printf("moist: max |p_c - face mean| / p_c = %.3e\n",
+                ((col[b][1] - mean).abs() / col[b][1]).max().item<double>());
     auto in = block->part({0, 0, 0}, PartOptions().exterior(false));
     auto total =
         block->phydro->peos->compute("W->U", {vars["hydro_w"].clone()});

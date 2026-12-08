@@ -1,5 +1,6 @@
 # Fixture for tests/test_reference_column.cpp (CANOE-77): a dry + H2O column,
-# 6.4 km under const gravity, its static reference a deck profile.
+# 6.4 km under const gravity, its static reference a deck profile:
+# potential-temperature is the dry theta, mass-fractions are of total density.
 reference-state: {Tref: 0., Pref: 1.e5}
 species:
   - {name: dry, composition: {O: 0.42, N: 1.56, Ar: 0.01}, cv_R: 2.5}

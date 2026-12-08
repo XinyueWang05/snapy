@@ -61,7 +61,7 @@ options:
     type: bool
     default: false
     python: false
-    doc: "Store hydro_u about the hydrostatic column of dynamics/reference-column (CANOE-77); refused without it."
+    doc: "Store hydro_u about the hydrostatic column of dynamics/reference-column (CANOE-77); refused without it. Its potential-temperature is the dry theta (dry kappa, reference-pressure); its mass-fractions are of the total density, as in the primitive rows."
   - {name: perturbation_flux, key: perturbation-flux, type: bool, default: false, doc: "Split pressure into a reference and perturbation in the face flux and apply the reference gradient separately. With false the flux carries total pressure, including in mixed precision."}
   - name: level_set_velocity
     key: level-set-velocity
