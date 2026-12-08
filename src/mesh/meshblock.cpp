@@ -11,6 +11,7 @@
 #include <vector>
 
 // snap
+#include <kintera/species.hpp>
 #include <snap/chemistry/chemistry_source.hpp>
 #include <snap/coord/coord_utils.hpp>
 #include <snap/coord/gnomonic_equiangle.hpp>
@@ -368,6 +369,10 @@ void MeshBlockImpl::build_hydro_reference(Variables &vars) {
   // fills (reflect, periodic, exchange copies) BC(ref + u') = BC(ref) + BC(u')
   TORCH_CHECK(!phydro->has_reference(),
               "build_hydro_reference: the reference already exists");
+  if (phydro->options->perturbation()) {
+    build_reference_column(vars.at("hydro_w"));
+    return;
+  }
   auto w_ref = vars.at("hydro_w").clone();
   w_ref.narrow(0, IVX, 3).zero_();
   auto u_ref = phydro->peos->compute("W->U", {w_ref});
@@ -384,6 +389,42 @@ void MeshBlockImpl::build_hydro_reference(Variables &vars) {
     SINFO(MeshBlock) << "anomaly reference built, shape "
                      << phydro->u_ref().sizes() << std::endl;
   }
+}
+
+void MeshBlockImpl::build_reference_column(torch::Tensor const &hydro_w) {
+  // CANOE-77: the whole global x1 column in FP64, the same arithmetic on
+  // every block, then this block's slice; ghosts stay hydrostatic
+  auto const &co = pcoord->options;
+  auto peos = phydro->peos;
+  int nvar = peos->nvar(), ny = nvar - ICY;
+  auto f64 = torch::TensorOptions().dtype(torch::kFloat64);
+  auto probe = torch::zeros({nvar, 1, 1, 1}, f64);
+  probe[IDN].fill_(1.), probe[IPR].fill_(1.);
+  double gamma = peos->adiabatic_index(probe).item<double>();
+  auto inv_rf = [&](std::vector<double> const &y) {
+    for (int n = 0; n < ny; ++n) probe[ICY + n].fill_(y[n]);
+    return peos->compute("W->T", {probe}).item<double>();
+  };
+  std::vector<std::string> names;
+  for (int n = 0; n < ny; ++n) names.push_back(kintera::species_names.at(n + 1));
+  auto col = snap::build_reference_column(
+      phydro->options->refcol(), co->global_x1f(), co->x1f_ghosts(),
+      phydro->options->grav()->grav1(), inv_rf, (gamma - 1.) / gamma, names);
+  auto [cells, faces] = column_slice(col, *co);
+  phydro->pref->set("column_faces", faces);
+  phydro->pref->set("column_cells", cells);
+  set_reference_from_column(hydro_w);
+}
+
+void MeshBlockImpl::set_reference_from_column(torch::Tensor const &like) {
+  auto cells = phydro->column_cells().to(like.device());
+  auto w_ref = torch::zeros_like(like, like.options().dtype(torch::kFloat64));
+  auto col = [&](int row) { return cells[row].view({1, 1, -1}); };
+  w_ref[IDN].copy_(col(0).expand_as(w_ref[IDN]));
+  w_ref[IPR].copy_(col(1).expand_as(w_ref[IPR]));
+  for (int n = 0; n < w_ref.size(0) - ICY; ++n)
+    w_ref[ICY + n].copy_(col(3 + n).expand_as(w_ref[IDN]));
+  phydro->set_reference(phydro->peos->compute("W->U", {w_ref}));
 }
 
 void MeshBlockImpl::finalize_initialization(Variables &vars) {

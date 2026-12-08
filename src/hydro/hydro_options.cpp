@@ -44,6 +44,8 @@ HydroOptions HydroOptionsImpl::from_yaml(std::string const& filename,
   read_hydro_rows(*op, config["dynamics"], "dynamics", verbose);
   if (verbose)
     report_input(SINFO(HydroOptions), "dynamics", config["dynamics"]);
+  op->refcol() =
+      ReferenceColumnOptionsImpl::from_yaml(config["dynamics"]["reference-column"]);
   if (verbose && op->anomaly()) {
     SINFO(HydroOptions) << "anomaly storage of hydro_u {IDN, IPR} is on\n";
   }
@@ -103,6 +105,8 @@ HydroOptions HydroOptionsImpl::clone() const {
   op->flux_covariance() = flux_covariance();
   op->x1_mass_covariance() = x1_mass_covariance();
   op->face_event_counts() = face_event_counts();
+  op->perturbation() = perturbation();
+  if (refcol()) op->refcol() = refcol()->clone();
   op->perturbation_flux() = perturbation_flux();
   op->level_set_velocity() = level_set_velocity();
   op->eb_background_temperature() = eb_background_temperature();
