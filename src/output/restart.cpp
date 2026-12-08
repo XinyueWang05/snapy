@@ -74,6 +74,12 @@ void RestartOutput::write_output_file(MeshBlockImpl* pmb, Variables const& vars,
                                          pmb->pcoord->x3f};
     for (int d = 0; d < 3; ++d)
       out_vars[kHydroReferenceGrid[d]] = grid[d].to(torch::kCPU);
+    if (pmb->phydro->column_cells().defined()) {
+      out_vars[kHydroReferenceColumn[0]] =
+          pmb->phydro->column_cells().to(torch::kCPU);
+      out_vars[kHydroReferenceColumn[1]] =
+          pmb->phydro->column_faces().to(torch::kCPU);
+    }
     if (pmb->phydro->species_ref().defined()) {
       out_vars["hydro_ref_species"] =
           pmb->phydro->species_ref().to(torch::kCPU);

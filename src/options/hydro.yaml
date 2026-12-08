@@ -9,7 +9,7 @@ node_error: "HydroOptions: dynamics must be a map."
 args: bool verbose
 pyi: {file: python/snapy/hydro.pyi, cls: HydroOptions}
 extra_keys:
-  "": [equation-of-state, reconstruct, riemann-solver]
+  "": [equation-of-state, reconstruct, riemann-solver, reference-column]
 doc: >
   Scalar options of the hydrodynamics module under `dynamics:`. The keys
   equation-of-state, reconstruct and riemann-solver are read by their own
@@ -54,6 +54,15 @@ options:
       Subtract the x1 rho-w covariance dz^2/12 rho_1 w_1 / rho from the
       reconstructed cell velocity; needs at least 3 x1 cells per block. Same
       every-block rule as flux_covariance.
+  - name: perturbation
+    key: perturbation
+    type: bool
+    default: false
+    python: false
+    doc: >
+      Store hydro_u about the static hydrostatic column of
+      dynamics/reference-column (CANOE-77), never sampled from the initial
+      state. Refused without that column. Off: every path is unchanged.
   - {name: perturbation_flux, key: perturbation-flux, type: bool, default: false, doc: "Split pressure into a reference and perturbation in the face flux and apply the reference gradient separately. With false the flux carries total pressure, including in mixed precision."}
   - name: level_set_velocity
     key: level-set-velocity

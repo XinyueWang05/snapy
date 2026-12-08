@@ -15,6 +15,7 @@
 #include <snap/forcing/x1_momentum.hpp>
 #include <snap/hydro/flux_register.hpp>
 #include <snap/hydro/fp64_store.hpp>
+#include <snap/hydro/reference_column.hpp>
 #include <snap/implicit/implicit_hydro.hpp>
 #include <snap/layout/layout.hpp>
 #include <snap/recon/reconstruct.hpp>
@@ -69,6 +70,10 @@ struct HydroOptionsImpl {
 
   ADD_ARG(ImplicitOptions, icorr) = nullptr;
   ADD_ARG(SedHydroOptions, sed) = nullptr;
+
+  //! dynamics/reference-column, or an environment column a problem setup
+  //! sets here before the block is built (CANOE-77)
+  ADD_ARG(ReferenceColumnOptions, refcol) = nullptr;
 };
 
 using HydroOptions = std::shared_ptr<HydroOptionsImpl>;
@@ -229,7 +234,18 @@ class HydroImpl : public torch::nn::Cloneable<HydroImpl> {
 
   //! anomaly storage is on for this block
   bool fp32() const { return options->precision() == "float32"; }
-  bool anomaly() const { return options->anomaly(); }
+  bool anomaly() const {
+    return options->anomaly() || options->perturbation();
+  }
+  //! the static column of dynamics.perturbation, this block's x1 slice:
+  //! "column_cells" (3 + ny, nc1) rows rho, p, T, then the species mass
+  //! fractions; "column_faces" (nc1 + 1) the face pressures (undefined if none)
+  torch::Tensor column_cells() const {
+    return pref ? pref->get("column_cells") : torch::Tensor();
+  }
+  torch::Tensor column_faces() const {
+    return pref ? pref->get("column_faces") : torch::Tensor();
+  }
   //! the reference has been built (anomaly on and initialization done)
   bool has_reference() const { return pref && pref->has("u0"); }
   //! rows {IDN, IPR} of the conserved reference (undefined if none)

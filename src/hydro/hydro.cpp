@@ -118,8 +118,29 @@ void HydroImpl::reset() {
     }
   }
 
+  if (options->perturbation()) {
+    std::string const why = "dynamics: perturbation is refused: ";
+    TORCH_CHECK(options->refcol(), why,
+                "it needs a reference column (CANOE-77), set as "
+                "dynamics/reference-column (pressure plus temperature or "
+                "potential-temperature against height) or passed by the "
+                "problem setup; it is never sampled from the initial state");
+    TORCH_CHECK(!options->anomaly() && !options->perturbation_flux(), why,
+                "it replaces dynamics/anomaly and perturbation-flux; unset them");
+    TORCH_CHECK(options->eos()->type() == "ideal-moist", why,
+                "the ideal-gas stored-row conversion has not landed yet; "
+                "use ideal-moist (a dry species list is fine)");
+    TORCH_CHECK(!pmb->pcoord || pmb->pcoord->options->type() == "cartesian",
+                why, "lane 1 covers Cartesian grids only; radial columns "
+                "are lane 5");
+    TORCH_CHECK(options->grav() && options->grav()->grav1() < 0. &&
+                    options->grav()->grav2() == 0. &&
+                    options->grav()->grav3() == 0.,
+                why, "it needs gravity along -x1 only (const-gravity grav1 < 0)");
+  }
+
   //// ---- (5b) anomaly storage (fp32 roadmap, Step 1) ---- ////
-  if (options->anomaly()) {
+  if (anomaly()) {
     TORCH_CHECK(options->eos()->type() == "ideal-moist",
                 "dynamics: anomaly is implemented for the ideal-moist "
                 "equation of state only, got '",

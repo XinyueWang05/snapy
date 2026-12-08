@@ -293,6 +293,11 @@ class MeshBlockImpl : public torch::nn::Cloneable<MeshBlockImpl> {
   //! a Mesh hands its blocks its executor; this block is its index-th block
   void use_executor(std::shared_ptr<StageExecutor> executor, int index);
 
+  //! dynamics.perturbation (CANOE-77): build the static column into
+  //! hydro.ref and the reference u0 from it
+  void build_reference_column(torch::Tensor const& hydro_w);
+  //! hydro.ref.u0 from the stored column, on the full block shape of `like`
+  void set_reference_from_column(torch::Tensor const& like);
   //! build the anomaly reference (hydro.ref) from the initial hydro_w;
   //! called by finalize_initialization and by a restart without one
   void build_hydro_reference(Variables& vars);

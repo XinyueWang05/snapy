@@ -259,6 +259,8 @@ setup_test(test_parentless_cloud)
 setup_test(test_fix_vapor_volume)
 setup_test(test_fix_vapor_deficit)
 setup_test(test_check_redo_vapor_deficit)
+# dynamics.perturbation: the static reference column (CANOE-77)
+setup_test(test_reference_column)
 setup_test(test_flux_register)
 # V3 S4: the post-implicit apply after a source's post
 setup_test(test_prescribed_after_sources)
