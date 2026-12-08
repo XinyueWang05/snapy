@@ -397,6 +397,11 @@ void MeshBlockImpl::build_reference_column(torch::Tensor const &hydro_w) {
   // every block, then this block's slice; ghosts stay hydrostatic
   auto const &co = pcoord->options;
   auto peos = phydro->peos;
+  for (int f : {0, 1})  // the parity of rho', p' is for reflecting walls
+    TORCH_CHECK(!phydro->is_x1_wall(f) || is_reflecting(options->bfuncs()[f]),
+                "dynamics: perturbation is refused: the x1 ",
+                f ? "outer" : "inner",
+                " boundary must be a reflecting wall, periodic or an exchange");
   int nvar = peos->nvar(), ny = nvar - ICY;
   auto f64 = torch::TensorOptions().dtype(torch::kFloat64);
   auto probe = torch::zeros({nvar, 1, 1, 1}, f64);
@@ -451,8 +456,8 @@ void MeshBlockImpl::build_reference_column(torch::Tensor const &hydro_w) {
       << "reference column: max |p_c - face mean| / p_c = "
       << ((col.pres_c - mean).abs() / col.pres_c).max().item<double>() << "\n";
   auto [cells, faces] = column_slice(col, *co);
-  phydro->pref->set("column_faces", faces);
-  phydro->pref->set("column_cells", cells);
+  phydro->pref->set("column_faces", faces.to(hydro_w.device()));
+  phydro->pref->set("column_cells", cells.to(hydro_w.device()));
   // u0 = W->U of the column at rest, on the block's full shape
   auto c = phydro->column_cells().to(hydro_w.device());
   auto w_ref =
