@@ -94,14 +94,16 @@ ReferenceColumn build_reference_column(ReferenceColumnOptions const& op,
       yv[k * n + i] = y[k];
     }
     double a = inv_rf(y), q = profile(op->height, prof, zc);
-    double other = p_known, p = p_known, temp = q, r = 0.;
+    double other = p_known, prev = p_known, p = p_known, temp = q, r = 0.;
     for (int it = 0; it < 200; ++it) {
       p = 0.5 * (p_known + other);
       temp = use_theta ? q * std::pow(p / p0, kappa) : q;
       r = p * a / temp;
       double next = p_known + sign * grav1 * r * dz;
-      if (next == other) break;
-      other = next;
+      // a repeat or a two-value cycle (CANOE-82 A1): the face from this r
+      bool stop = next == other || next == prev;
+      prev = other, other = next;
+      if (stop) break;
     }
     TORCH_CHECK(other > 0. && std::isfinite(other), path,
                 ": the column reaches p <= 0 at x1 = ", zc,
