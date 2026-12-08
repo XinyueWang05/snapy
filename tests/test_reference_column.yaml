@@ -1,23 +1,12 @@
-# Fixture for tests/test_reference_column.cpp (CANOE-77): a dry + H2O
-# column, 6.4 km under const gravity, with the static reference of
-# dynamics.perturbation given as a deck profile. The test switches keys.
+# Fixture for tests/test_reference_column.cpp (CANOE-77): a dry + H2O column,
+# 6.4 km under const gravity, its static reference a deck profile.
 reference-state: {Tref: 0., Pref: 1.e5}
 species:
-  - name: dry
-    composition: {O: 0.42, N: 1.56, Ar: 0.01}
-    cv_R: 2.5
-  - name: H2O
-    composition: {H: 2, O: 1}
-    cv_R: 1.534301
-    u0_R: 0.
-  - name: H2O(l)
-    composition: {H: 2, O: 1}
-    cv_R: 7.52031
-    u0_R: -6786.6602
+  - {name: dry, composition: {O: 0.42, N: 1.56, Ar: 0.01}, cv_R: 2.5}
+  - {name: H2O, composition: {H: 2, O: 1}, cv_R: 1.534301, u0_R: 0.}
+  - {name: H2O(l), composition: {H: 2, O: 1}, cv_R: 7.52031, u0_R: -6786.6602}
 reactions:
-  - equation: H2O <=> H2O(l)
-    type: nucleation
-    rate-constant: {formula: h2o_bryan}
+  - {equation: H2O <=> H2O(l), type: nucleation, rate-constant: {formula: h2o_bryan}}
 geometry:
   type: cartesian
   bounds: {x1min: 0., x1max: 6.4e3, x2min: 0., x2max: 1.6e3, x3min: 0., x3max: 1.}
@@ -25,28 +14,17 @@ geometry:
 distribute: {layout: slab, nb2: 1, nb3: 1, verbose: false}
 dynamics:
   perturbation: true
-  reference-column:
-    pressure: 1.e5
-    height: [0., 6.4e3]
-    potential-temperature: [300., 312.]
-    mass-fractions: {H2O: [1.e-2, 1.e-3]}
-  equation-of-state:
-    type: ideal-moist
-    limiter: true
-    density-floor: 1.e-10
-    pressure-floor: 1.e-10
+  reference-column: {pressure: 1.e5, height: [0., 6.4e3],
+    potential-temperature: [300., 312.], mass-fractions: {H2O: [1.e-2, 1.e-3]}}
+  equation-of-state: {type: ideal-moist, limiter: true, density-floor: 1.e-10,
+    pressure-floor: 1.e-10}
   reconstruct:
     vertical: {type: weno5, scale: false, shock: false}
     horizontal: {type: weno5, scale: false, shock: false}
   riemann-solver: {type: lmars}
 boundary-condition:
-  external:
-    x1-inner: reflecting
-    x1-outer: reflecting
-    x2-inner: periodic
-    x2-outer: periodic
+  external: {x1-inner: reflecting, x1-outer: reflecting, x2-inner: periodic,
+    x2-outer: periodic}
 integration: {type: rk3, cfl: 0.9, implicit-scheme: 0, nlim: 1, tlim: 1.e9, ncycle_out: 0}
-outputs:
-  - {type: restart, dt: 1.e9}
-forcing:
-  const-gravity: {grav1: -9.8}
+outputs: [{type: restart, dt: 1.e9}]
+forcing: {const-gravity: {grav1: -9.8}}
