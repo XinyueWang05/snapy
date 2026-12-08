@@ -128,9 +128,14 @@ void HydroImpl::reset() {
     TORCH_CHECK(
         !options->anomaly() && !options->perturbation_flux(), why,
         "it replaces dynamics/anomaly and perturbation-flux; unset them");
-    TORCH_CHECK(options->eos()->type() == "ideal-moist", why,
-                "the ideal-gas stored-row conversion has not landed yet; "
-                "use ideal-moist (a dry species list is fine)");
+    auto const& eos = options->eos()->type();
+    auto const& rs = options->riemann()->type();
+    TORCH_CHECK(eos == "ideal-gas" || eos == "ideal-moist", why,
+                "it needs the ideal-gas or ideal-moist equation of state");
+    TORCH_CHECK(rs == "lmars" || rs == "hllc", why,
+                "it needs the lmars or hllc riemann solver");
+    TORCH_CHECK(options->conversion_order() == 2, why,
+                "conversion-order 4 is not covered");
     TORCH_CHECK(!pmb->pcoord || pmb->pcoord->options->type() == "cartesian",
                 why,
                 "lane 1 covers Cartesian grids only; radial columns "
@@ -143,10 +148,11 @@ void HydroImpl::reset() {
 
   //// ---- (5b) anomaly storage (fp32 roadmap, Step 1) ---- ////
   if (anomaly()) {
-    TORCH_CHECK(options->eos()->type() == "ideal-moist",
-                "dynamics: anomaly is implemented for the ideal-moist "
-                "equation of state only, got '",
-                options->eos()->type(), "'; unset it (or SNAP_ANOMALY)");
+    TORCH_CHECK(
+        options->perturbation() || options->eos()->type() == "ideal-moist",
+        "dynamics: anomaly is implemented for the ideal-moist "
+        "equation of state only, got '",
+        options->eos()->type(), "'; unset it (or SNAP_ANOMALY)");
     TORCH_CHECK(
         !pmb->pcoord || pmb->pcoord->options->type() == "cartesian" ||
             pmb->pcoord->options->type() == "gnomonic-equiangle",

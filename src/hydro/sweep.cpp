@@ -235,6 +235,17 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
   auto& monitor = hydro.flux_register().monitor();
   auto recon = dim == DIM1 ? hydro.precon1 : hydro.precon23;
   // conversion order 4: x2/x3 faces read density-weighted u and q (#289)
+  if (hydro.options->perturbation() && perturb) {
+    // static column (CANOE-77): rho', u, p' along the sweep; the row's
+    // reference is the face background, its density the face total
+    auto wp = w.clone();
+    wp[IDN] = perturb->density_delta, wp[IPR] = perturb->pressure_delta;
+    auto lr = recon->forward(wp, dim, /*floor=*/false);
+    auto c = hydro.column_cells().to(w.options());
+    lr.select(1, IDN) += c[0].view({1, 1, -1});
+    background = c[1].view({1, 1, -1}).expand_as(w[IPR]).contiguous();
+    return lr;
+  }
   auto const* conv = dim == DIM1 ? nullptr : hydro.conversion4();
   auto const& in = conv ? conv->horizontal_input(w) : w;
   if (!hydro.fp32() || !perturb) {

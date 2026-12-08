@@ -31,6 +31,10 @@ torch::Tensor IdealGasImpl::compute(std::string ab,
   torch::Tensor out;
   if (convert_(ab, args, &out)) {
     return out;
+  } else if (ab == "U'->W") {  // stored rows about hydro.ref: their totals
+    auto w = args.size() > 1 ? args[1] : torch::empty_like(args[0]);
+    _cons2prim(phydro->total_u(args[0]), w);
+    return w;
   } else if (ab == "W->I") {
     auto w = args[0];
     return _prim2intEng(w);
