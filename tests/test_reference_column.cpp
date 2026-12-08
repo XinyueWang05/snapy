@@ -16,6 +16,8 @@
 #include <snap/output/restart.hpp>
 #include <snap/output/restart_metadata.hpp>
 
+#include "cuda_test_gate.hpp"
+
 using namespace snap;
 
 namespace {
@@ -66,12 +68,12 @@ Variables initialize(MeshBlock block, double bubble) {
   auto const& c = block->pcoord;
   auto w = torch::zeros({block->phydro->peos->nvar(), c->options->nc3(),
                          c->options->nc2(), c->options->nc1()},
-                        torch::kFloat64);
+                        c->x1v.options().dtype(torch::kFloat64));
   auto z = c->x1v.view({1, 1, -1});
   w[IPR] = (1.e5 * torch::exp(-z / (kRd * 290. / 9.8))).expand_as(w[IPR]);
   w[IDN] =
       w[IPR] / (kRd * 290.) * (1. + bubble * (z > 2.e3).to(torch::kFloat64));
-  w[ICY].fill_(5.e-3);
+  if (w.size(0) > ICY) w[ICY].fill_(5.e-3);
   Variables vars{{"hydro_w", w}};
   block->initialize(vars);
   return vars;
@@ -206,6 +208,66 @@ TEST_P(SameBits, on_every_block_whatever_the_initial_state) {
 }
 INSTANTIATE_TEST_SUITE_P(Nb1, SameBits, testing::Values(2, 4));
 
+// (5) the stage path holds the column at rest: stored rows exactly 0 after
+// N RK3 steps (ideal-gas with LMARS and HLLC; ideal-moist, no reactions)
+using RestCase = std::tuple<char const*, char const*>;
+class Rest : public testing::TestWithParam<RestCase> {};
+
+TEST_P(Rest, stays_exactly_at_rest) {
+  auto [name, patch] = GetParam();
+  auto path = deck(name, patch);
+  for (auto dev : {torch::kCPU, torch::kCUDA}) {
+    if (dev == torch::kCUDA && !snapy_cuda_test_enabled()) continue;
+    auto block = make_block(path);
+    block->to(dev);
+    auto vars = initialize(block, 0.);
+    // the state at rest is the column itself: stored rows of W->U(column)
+    auto c = block->phydro->column_cells();
+    auto w = torch::zeros_like(vars["hydro_w"]);
+    w[IDN] = c[0].view({1, 1, -1}), w[IPR] = c[1].view({1, 1, -1});
+    for (int n = 0; n < w.size(0) - ICY; ++n)
+      w[ICY + n] = c[3 + n].view({1, 1, -1});
+    auto u = block->phydro->peos->compute("W->U", {w});
+    block->phydro->sub_reference_(u);
+    vars["hydro_u"] = u, vars["hydro_w"] = w;
+    auto u0 = u.clone();
+    int nsteps = 10;
+    for (int step = 0; step < nsteps; ++step) {
+      double dt = block->max_time_step(vars);
+      for (int stage = 0; stage < block->pintg->stages.size(); ++stage)
+        block->forward(vars, dt, stage);
+    }
+    auto du = (vars["hydro_u"] - u0).abs();
+    auto rho = block->phydro->dry_density(vars["hydro_u"]);
+    auto vel = vars["hydro_u"].narrow(0, IVX, 3).abs().amax(0) / rho;
+    std::printf(
+        "rest %s (%s, %s), %d RK3 steps: max |rho'| %.3e, |u| %.3e, |E'| %.3e, "
+        "|species - ref| %.3e\n",
+        name, block->phydro->options->riemann()->type().c_str(),
+        c10::DeviceTypeName(dev).c_str(), nsteps, du[IDN].max().item<double>(),
+        vel.max().item<double>(), du[IPR].max().item<double>(),
+        du.narrow(0, ICY, du.size(0) - ICY).numel()
+            ? du.narrow(0, ICY, du.size(0) - ICY).max().item<double>()
+            : 0.);
+    EXPECT_EQ(du.max().item<double>(), 0.);
+  }
+  std::remove(path.c_str());
+}
+#define DRY                                                                   \
+  "{reactions: '-', species: [{name: dry, composition: {N: 2}, cv_R: 2.5}], " \
+  "dynamics: {equation-of-state: {type: ideal-gas, gammad: 1.4, weight: "     \
+  "29.e-3}, reference-column: {pressure: 1.e5, potential-temperature: [300.]}"
+INSTANTIATE_TEST_SUITE_P(
+    Solver, Rest,
+    testing::Values(
+        RestCase{"dry_lmars", DRY "}}"},
+        RestCase{"dry_hllc", DRY ", riemann-solver: {type: hllc}}}"},
+        RestCase{"ideal_moist_lmars",
+                 "{reactions: '-', dynamics: {reference-column: {pressure: "
+                 "1.e5, potential-temperature: [300., 312.], height: [0., "
+                 "6.4e3]}}}"}),
+    [](auto const& p) { return std::string(std::get<0>(p.param)); });
+
 // (3) the column rides the restart with the #367 metadata and comes back bit
 // for bit, as do the reference and the stored state
 TEST(ReferenceColumn, restart_round_trip_is_bitwise) {
@@ -295,10 +357,10 @@ INSTANTIATE_TEST_SUITE_P(
                 "{dynamics: {equation-of-state: {type: ideal-moist, uv-solver: "
                 "kkt, max-iter: 1}}}",
                 "perturbation is refused: the reference column is not"},
-        Refusal{"non_ideal_moist",
-                "{reactions: '-', species: [{name: dry, composition: {N: 2}, "
-                "cv_R: 2.5}], dynamics: {equation-of-state: {type: ideal-gas, "
-                "gammad: 1.4, weight: 29.e-3}, reference-column: {pressure: "
-                "1.e5, potential-temperature: [300.]}}}",
-                "ideal-gas stored-row conversion"}),
+        Refusal{"riemann_roe", "{dynamics: {riemann-solver: {type: roe}}}",
+                "it needs the lmars or hllc riemann solver"},
+        Refusal{"x1_outflow",
+                "{boundary-condition: {external: {x1-inner: outflow, x1-outer: "
+                "reflecting, x2-inner: periodic, x2-outer: periodic}}}",
+                "x1 inner boundary must be a reflecting wall"}),
     [](auto const& p) { return std::string(std::get<0>(p.param)); });
