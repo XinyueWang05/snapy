@@ -1,22 +1,13 @@
-// external
+// The promises of the static column of dynamics.perturbation (CANOE-77).
+// std::filesystem is avoided: its symbols clash with libtorch's copy here.
+#include <dirent.h>
 #include <gtest/gtest.h>
+#include <unistd.h>
 #include <yaml-cpp/yaml.h>
 
-// C/C++
-#include <cmath>
-#include <dirent.h>
-#include <unistd.h>
-
-#include <cstdio>
-#include <cstdlib>
-#include <functional>
 #include <fstream>
 #include <limits>
 
-// torch
-#include <torch/torch.h>
-
-// snap
 #include <snap/snap.h>
 
 #include <snap/coord/coordinate.hpp>
@@ -28,116 +19,117 @@
 
 using namespace snap;
 
-// The static column of dynamics.perturbation (CANOE-77): built once per run
-// on the global x1 grid from the deck profile, never from the initial state.
-
 namespace {
-double const kRd = 287., kKappa = 2. / 7., kGrav1 = -9.8;
+double const kRd = 287., kKappa = 2. / 7.;
 
-ReferenceColumnOptions theta_column() {
+ReferenceColumn dry(torch::Tensor x1f, int k0) {
   auto op = std::make_shared<ReferenceColumnOptionsImpl>();
-  op->pressure = 1.e5;
-  op->height = {0., 6.4e3};
-  op->theta = {300., 312.};
-  return op;
-}
-
-ReferenceColumn dry(ReferenceColumnOptions const& op, torch::Tensor x1f,
-                    int k0) {
+  op->pressure = 1.e5, op->height = {0., 6.4e3}, op->theta = {300., 312.};
   return build_reference_column(
-      op, x1f, k0, kGrav1, [](std::vector<double> const&) { return 1. / kRd; },
+      op, x1f, k0, -9.8, [](std::vector<double> const&) { return 1. / kRd; },
       kKappa, {});
 }
 
-//! max over cells of |(p_hi - p_lo) - grav1 rho dz| / ulp(max(p_lo, p_hi))
-double c1_residual_ulps(ReferenceColumn const& c, torch::Tensor const& x1f) {
-  auto dz = x1f.narrow(0, 1, x1f.size(0) - 1) - x1f.narrow(0, 0, x1f.size(0) - 1);
-  int n = dz.size(0);
-  auto dp = c.pres_f.narrow(0, 1, n) - c.pres_f.narrow(0, 0, n);
-  auto res = (dp - kGrav1 * c.rho_c * dz).abs();
-  auto pmax = torch::maximum(c.pres_f.narrow(0, 1, n), c.pres_f.narrow(0, 0, n));
-  return (res / (pmax * std::numeric_limits<double>::epsilon()))
-      .max()
-      .item<double>();
-}
-
-std::string deck(std::string const& name,
-                 std::function<void(YAML::Node&)> edit) {
+//! the fixture deck patched by YAML `patch`: a map merges into its section,
+//! "-" removes the key, anything else replaces it
+std::string deck(std::string const& name, std::string const& patch = "{}") {
   auto node = YAML::LoadFile("test_reference_column.yaml");
-  edit(node);
+  auto is_cut = [](YAML::Node v) {
+    return v.IsScalar() && v.as<std::string>() == "-";
+  };
+  for (auto sec : YAML::Load(patch)) {
+    auto key = sec.first.as<std::string>();
+    if (is_cut(sec.second))
+      node.remove(key);
+    else if (!sec.second.IsMap())
+      node[key] = sec.second;
+    else
+      for (auto kv : sec.second)
+        if (is_cut(kv.second))
+          node[key].remove(kv.first.as<std::string>());
+        else
+          node[key][kv.first.as<std::string>()] = kv.second;
+  }
   char cwd[4096];
-  auto path = std::string(getcwd(cwd, sizeof cwd)) + "/test_reference_column_" +
-              name + ".yaml";
+  auto path = std::string(getcwd(cwd, sizeof cwd)) + "/rc_" + name + ".yaml";
   std::ofstream(path) << node;
   return path;
 }
 
-Variables initial_state(MeshBlock const& block, double bubble) {
+MeshBlock make_block(std::string const& path) {
+  auto block = MeshBlock(MeshBlockOptionsImpl::from_yaml(path));
+  block->to(torch::kCPU, torch::kFloat64);
+  return block;
+}
+
+//! roughly hydrostatic totals (isothermal 290 K) with a bubble above 2 km
+Variables initialize(MeshBlock block, double bubble) {
   auto const& c = block->pcoord;
   auto w = torch::zeros({block->phydro->peos->nvar(), c->options->nc3(),
                          c->options->nc2(), c->options->nc1()},
                         torch::kFloat64);
   auto z = c->x1v.view({1, 1, -1});
-  // isothermal 290 K: hydrostatic only roughly, which the reference must
-  // not notice
   w[IPR] = (1.e5 * torch::exp(-z / (kRd * 290. / 9.8))).expand_as(w[IPR]);
   w[IDN] = w[IPR] / (kRd * 290.) * (1. + bubble * (z > 2.e3).to(torch::kFloat64));
   w[ICY].fill_(5.e-3);
-  return {{"hydro_w", w}};
+  Variables vars{{"hydro_w", w}};
+  block->initialize(vars);
+  return vars;
 }
 
-// std::filesystem is avoided: its symbols clash with libtorch's copy here
-std::string one_restart(std::string const& dir) {
-  std::string found;
-  if (auto* d = opendir(dir.c_str())) {
+//! the restart file `block` writes at t = 0, in a fresh directory
+struct Restart {
+  std::string old, dir, file;
+  Restart(MeshBlock block, Variables const& vars) {
+    char cwd[4096], tmpl[] = "/tmp/rc_XXXXXX";
+    old = getcwd(cwd, sizeof cwd), dir = mkdtemp(tmpl);
+    EXPECT_EQ(chdir(dir.c_str()), 0);
+    block->make_outputs(vars, 0., true);
+    auto* d = opendir(dir.c_str());
     while (auto* e = readdir(d))
       if (std::string(e->d_name).find("final.restart") != std::string::npos)
-        found = dir + "/" + e->d_name;
+        file = dir + "/" + e->d_name;
     closedir(d);
   }
-  return found;
-}
-
-struct TmpDir {
-  std::string old, dir;
-  TmpDir() {
-    char cwd[4096], tmpl[] = "/tmp/test_reference_column_XXXXXX";
-    old = getcwd(cwd, sizeof cwd);
-    dir = mkdtemp(tmpl);
-    EXPECT_EQ(chdir(dir.c_str()), 0);
-  }
-  ~TmpDir() {
+  ~Restart() {
     EXPECT_EQ(chdir(old.c_str()), 0);
     std::system(("rm -rf " + dir).c_str());
   }
 };
 }  // namespace
 
-// (1) C1 holds to rounding, on a uniform and on a stretched grid, both ways
-// from the bottom face; theta is recovered from T and p_c
-TEST(ReferenceColumn, face_recurrence_is_discretely_hydrostatic) {
-  auto uniform = torch::linspace(-400., 6800., 73, torch::kFloat64);
-  auto k = torch::arange(0, 49, torch::kFloat64);
-  auto stretched = 100. * (k - 4.) + 2. * (k - 4.) * (k - 4.).abs();
-  for (auto [x1f, k0] : {std::pair{uniform, 4}, std::pair{stretched, 4}}) {
-    auto c = dry(theta_column(), x1f, k0);
-    EXPECT_EQ(c.pres_f[k0].item<double>(), 1.e5);
-    double ulps = c1_residual_ulps(c, x1f);
-    std::printf("C1 residual: max %.2f ulp of p over %ld cells\n", ulps,
-                (long)c.rho_c.size(0));
-    EXPECT_LE(ulps, 2.);
-    auto zc = 0.5 * (x1f.narrow(0, 0, x1f.size(0) - 1) + x1f.narrow(0, 1, x1f.size(0) - 1));
-    auto theta = c.temp_c * torch::pow(1.e5 / c.pres_c, kKappa);
-    auto want = 300. + 12. * (zc / 6.4e3).clamp(0., 1.);
-    EXPECT_LE(((theta - want).abs() / want).max().item<double>(), 1.e-13);
-    EXPECT_TRUE(torch::equal(c.pres_c, 0.5 * (c.pres_f.narrow(0, 0, zc.size(0)) +
-                                              c.pres_f.narrow(0, 1, zc.size(0)))));
-  }
-}
+// (1) C1 to 2 ulp of p, up and down from the bottom face, uniform (false)
+// and stretched (true); theta comes back from T and p_c; p_c is the mean of
+// its faces
+class Hydrostatic : public testing::TestWithParam<bool> {};
 
-// (2) every block of every x1 decomposition holds the same bits as the
-// undecomposed column at the same cells and faces
-TEST(ReferenceColumn, identical_on_every_block) {
+TEST_P(Hydrostatic, to_round_off) {
+  auto k = torch::arange(0, 49, torch::kFloat64) - 4.;
+  auto x1f = GetParam() ? 100. * k + 2. * k * k.abs()
+                        : torch::linspace(-400., 6800., 73, torch::kFloat64);
+  auto c = dry(x1f, 4);
+  int n = c.rho_c.size(0);
+  auto lo = c.pres_f.narrow(0, 0, n), hi = c.pres_f.narrow(0, 1, n);
+  auto dz = x1f.narrow(0, 1, n) - x1f.narrow(0, 0, n);
+  auto ulps = ((hi - lo) + 9.8 * c.rho_c * dz).abs() /
+              (torch::maximum(lo, hi) * std::numeric_limits<double>::epsilon());
+  std::printf("C1 residual: max %.2f ulp of p\n", ulps.max().item<double>());
+  EXPECT_LE(ulps.max().item<double>(), 2.);
+  EXPECT_EQ(c.pres_f[4].item<double>(), 1.e5);
+  EXPECT_TRUE(torch::equal(c.pres_c, 0.5 * (lo + hi)));
+  auto zc = 0.5 * (x1f.narrow(0, 0, n) + x1f.narrow(0, 1, n));
+  auto want = 300. + 12. * (zc / 6.4e3).clamp(0., 1.);
+  auto theta = c.temp_c * torch::pow(1.e5 / c.pres_c, kKappa);
+  EXPECT_LE(((theta - want).abs() / want).max().item<double>(), 1.e-13);
+}
+INSTANTIATE_TEST_SUITE_P(Grid, Hydrostatic, testing::Values(false, true));
+
+// (2) every block of an nb1 split holds the undecomposed column's bits, and
+// a block's reference is that column whatever its initial state: stored =
+// total - column, the H2O row is the deck profile
+class SameBits : public testing::TestWithParam<int> {};
+
+TEST_P(SameBits, on_every_block_whatever_the_initial_state) {
   auto make = [] {
     auto op = CoordinateOptionsImpl::create();
     op->global_x1min(0.).global_x1max(6.4e3).global_nx1(32);
@@ -148,81 +140,59 @@ TEST(ReferenceColumn, identical_on_every_block) {
   };
   auto whole = make();
   whole->resolve_global_grid();
-  auto c0 = dry(theta_column(), whole->global_x1f(), whole->x1f_ghosts());
-  auto [cells0, faces0] = column_slice(c0, *whole);
-  for (int nb1 : {2, 4}) {
-    for (int rank = 0; rank < nb1; ++rank) {
-      auto op = make();
-      auto lo = LayoutOptionsImpl::create();
-      lo->type("cubed").pz(nb1).world_size(nb1).rank(rank);
-      op->repartition(lo);
-      auto c = dry(theta_column(), op->global_x1f(), op->x1f_ghosts());
-      auto [cells, faces] = column_slice(c, *op);
-      int ng = op->nghost(), i0 = op->ix1();
-      EXPECT_TRUE(torch::equal(cells, cells0.narrow(1, i0, op->nc1())))
-          << "nb1=" << nb1 << " rank=" << rank;
-      EXPECT_TRUE(torch::equal(faces, faces0.narrow(0, i0, op->nc1() + 1)))
-          << "nb1=" << nb1 << " rank=" << rank;
-      EXPECT_EQ(cells.size(1), op->nx1() + 2 * ng);
-    }
+  auto [cells0, faces0] =
+      column_slice(dry(whole->global_x1f(), whole->x1f_ghosts()), *whole);
+  for (int rank = 0; rank < GetParam(); ++rank) {
+    auto op = make();
+    auto layout = LayoutOptionsImpl::create();
+    layout->type("cubed").pz(GetParam()).world_size(GetParam()).rank(rank);
+    op->repartition(layout);
+    auto [cells, faces] =
+        column_slice(dry(op->global_x1f(), op->x1f_ghosts()), *op);
+    EXPECT_EQ(cells.size(1), op->nx1() + 2 * op->nghost());
+    EXPECT_TRUE(torch::equal(cells, cells0.narrow(1, op->ix1(), op->nc1())));
+    EXPECT_TRUE(torch::equal(faces, faces0.narrow(0, op->ix1(), op->nc1() + 1)));
   }
-}
-
-// (3) the reference is the deck column, not the initial state: two initial
-// states give the same hydro.ref bits, and the stored state is the departure
-TEST(ReferenceColumn, reference_is_the_deck_column_not_the_initial_state) {
-  auto path = deck("initial", [](YAML::Node&) {});
-  torch::Tensor u0[2], cells[2];
+  auto path = deck("same_bits");
+  torch::Tensor u0[2], col[2];
   for (int b : {0, 1}) {
-    auto block = MeshBlock(MeshBlockOptionsImpl::from_yaml(path));
-    block->to(torch::kCPU, torch::kFloat64);
-    auto vars = initial_state(block, b ? 0.01 : 0.);
-    block->initialize(vars);
+    auto block = make_block(path);
+    auto vars = initialize(block, 0.01 * b);
     u0[b] = block->phydro->u_ref().clone();
-    cells[b] = block->phydro->column_cells().clone();
-    // the stored rows are the departure: stored + u0 = W->U(total), interior
+    col[b] = block->phydro->column_cells().clone();
     auto in = block->part({0, 0, 0}, PartOptions().exterior(false));
-    auto total = block->phydro->peos->compute("W->U", {vars.at("hydro_w").clone()});
-    auto sum = block->phydro->total_u(vars.at("hydro_u"));
+    auto total = block->phydro->peos->compute("W->U", {vars["hydro_w"].clone()});
+    auto sum = block->phydro->total_u(vars["hydro_u"]).index(in);
     for (int row : {(int)IDN, (int)IPR}) {
-      auto err = (sum.index(in)[row] - total.index(in)[row]).abs() /
-                 total.index(in)[row].abs();
-      EXPECT_LE(err.max().item<double>(), 1.e-14) << "row " << row;
+      auto t = total.index(in)[row];
+      EXPECT_LE(((sum[row] - t).abs() / t.abs()).max().item<double>(), 1.e-14);
     }
-    // the vapor row of the column is the deck profile at the cell centres
-    auto z = block->pcoord->x1v;
-    auto y = 1.e-2 + (1.e-3 - 1.e-2) * (z / 6.4e3).clamp(0., 1.);
-    EXPECT_LE((cells[b][3] - y).abs().max().item<double>(), 1.e-17);
+    auto y = 1.e-2 - 9.e-3 * (block->pcoord->x1v / 6.4e3).clamp(0., 1.);
+    EXPECT_LE((col[b][3] - y).abs().max().item<double>(), 1.e-17);
   }
   EXPECT_TRUE(torch::equal(u0[0], u0[1]));
-  EXPECT_TRUE(torch::equal(cells[0], cells[1]));
+  EXPECT_TRUE(torch::equal(col[0], col[1]));
   EXPECT_EQ(u0[0].scalar_type(), torch::kFloat64);
   std::remove(path.c_str());
 }
+INSTANTIATE_TEST_SUITE_P(Nb1, SameBits, testing::Values(2, 4));
 
-// (4) the column rides the restart with the #367 metadata and comes back
-// bit for bit; the resumed state is the stored state
-TEST(ReferenceColumn, restart_round_trip) {
-  auto path = deck("restart", [](YAML::Node&) {});
-  TmpDir tmp;
-  auto a = MeshBlock(MeshBlockOptionsImpl::from_yaml(path));
-  a->to(torch::kCPU, torch::kFloat64);
-  auto va = initial_state(a, 0.01);
-  a->initialize(va);
-  a->make_outputs(va, 0., true);
-  auto file = one_restart(tmp.dir);
-  ASSERT_FALSE(file.empty());
-
-  auto data = load_restart(file, 0);
+// (3) the column rides the restart with the #367 metadata and comes back bit
+// for bit, as do the reference and the stored state
+TEST(ReferenceColumn, restart_round_trip_is_bitwise) {
+  auto path = deck("restart");
+  auto a = make_block(path);
+  auto va = initialize(a, 0.01);
+  Restart r(a, va);
+  ASSERT_FALSE(r.file.empty());
+  auto data = load_restart(r.file, 0);
   for (auto key : kHydroReferenceColumn) EXPECT_TRUE(data.count(key)) << key;
   ASSERT_TRUE(data.count(kHydroRestartMetadata));
   EXPECT_EQ(data.at(kHydroRestartMetadata)[0].item<int64_t>(),
             kHydroRestartVersion);
-
-  auto b = MeshBlock(MeshBlockOptionsImpl::from_yaml(path));
-  b->to(torch::kCPU, torch::kFloat64);
+  auto b = make_block(path);
   Variables vb;
-  b->initialize(vb, file.c_str());
+  b->initialize(vb, r.file.c_str());
   EXPECT_TRUE(torch::equal(b->phydro->column_cells(), a->phydro->column_cells()));
   EXPECT_TRUE(torch::equal(b->phydro->column_faces(), a->phydro->column_faces()));
   EXPECT_TRUE(torch::equal(b->phydro->u_ref(), a->phydro->u_ref()));
@@ -230,43 +200,53 @@ TEST(ReferenceColumn, restart_round_trip) {
   std::remove(path.c_str());
 }
 
-// (5) key on without a reference is refused, naming the reason: no column in
-// the deck, and a restart file without one
-TEST(ReferenceColumn, key_on_without_a_reference_is_refused) {
-  auto none = deck("none", [](YAML::Node& n) { n["dynamics"].remove("reference-column"); });
-  try {
-    MeshBlock(MeshBlockOptionsImpl::from_yaml(none));
-    FAIL() << "a perturbation deck without a reference column was accepted";
-  } catch (c10::Error const& e) {
-    EXPECT_NE(std::string(e.what()).find("needs a reference column"),
-              std::string::npos)
-        << e.what();
-  }
+// (4) key on is refused naming the reason: at construction for a deck the
+// mode does not cover; on resume from a restart without a column (written
+// by an anomaly run)
+using Refusal = std::tuple<char const*, char const*, char const*>;
+class Refused : public testing::TestWithParam<Refusal> {};
 
-  // a restart written by an anomaly run carries no column
-  auto anomaly = deck("anomaly", [](YAML::Node& n) {
-    n["dynamics"]["perturbation"] = false;
-    n["dynamics"]["anomaly"] = true;
-  });
-  auto key_on = deck("key_on", [](YAML::Node&) {});
-  TmpDir tmp;
-  auto a = MeshBlock(MeshBlockOptionsImpl::from_yaml(anomaly));
-  a->to(torch::kCPU, torch::kFloat64);
-  auto va = initial_state(a, 0.);
-  a->initialize(va);
-  a->make_outputs(va, 0., true);
-  auto file = one_restart(tmp.dir);
-  ASSERT_FALSE(file.empty());
-  auto b = MeshBlock(MeshBlockOptionsImpl::from_yaml(key_on));
-  b->to(torch::kCPU, torch::kFloat64);
-  Variables vb;
+TEST_P(Refused, naming_the_reason) {
+  auto [name, patch, reason] = GetParam();
+  auto path = deck(name, patch);
   try {
-    b->initialize(vb, file.c_str());
-    FAIL() << "a restart without a reference column was accepted";
+    if (std::string(name) == "restart_without_column") {
+      auto run = deck("run", "{dynamics: {perturbation: false, anomaly: true}}");
+      auto a = make_block(run);
+      Restart r(a, initialize(a, 0.));
+      std::remove(run.c_str());
+      Variables vb;
+      make_block(path)->initialize(vb, r.file.c_str());
+    } else {
+      make_block(path);
+    }
+    ADD_FAILURE() << name << ": accepted";
   } catch (c10::Error const& e) {
-    EXPECT_NE(std::string(e.what()).find("no reference column"),
-              std::string::npos)
-        << e.what();
+    EXPECT_NE(std::string(e.what()).find(reason), std::string::npos) << e.what();
   }
-  for (auto p : {none, anomaly, key_on}) std::remove(p.c_str());
+  std::remove(path.c_str());
 }
+INSTANTIATE_TEST_SUITE_P(
+    Case, Refused,
+    testing::Values(
+        Refusal{"no_column", "{dynamics: {reference-column: '-'}}",
+                "needs a reference column"},
+        Refusal{"restart_without_column", "{}", "no reference column"},
+        Refusal{"anomaly_on", "{dynamics: {anomaly: true}}",
+                "replaces dynamics/anomaly"},
+        Refusal{"perturbation_flux_on", "{dynamics: {perturbation-flux: true}}",
+                "replaces dynamics/anomaly"},
+        Refusal{"non_cartesian",
+                "{geometry: {type: cylindrical, bounds: {x1min: 1.e3, x1max: "
+                "7.4e3, x2min: 0., x2max: 0.1, x3min: 0., x3max: 1.}}}",
+                "Cartesian grids only"},
+        Refusal{"gravity_not_along_x1",
+                "{forcing: {const-gravity: {grav1: -9.8, grav2: -1.}}}",
+                "gravity along -x1 only"},
+        Refusal{"non_ideal_moist",
+                "{reactions: '-', species: [{name: dry, composition: {N: 2}, "
+                "cv_R: 2.5}], dynamics: {equation-of-state: {type: ideal-gas, "
+                "gammad: 1.4, weight: 29.e-3}, reference-column: {pressure: "
+                "1.e5, potential-temperature: [300.]}}}",
+                "ideal-gas stored-row conversion"}),
+    [](auto const& p) { return std::string(std::get<0>(p.param)); });
