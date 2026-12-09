@@ -230,6 +230,49 @@ TEST(GlobalPhase, closure_sums_the_panels_partials_through_mesh_forward) {
   }
 }
 
+// #420: under capture the closure leaves the drift of closure off
+// (2.8e-8 against 2.7e-16 eager), so a cuda-graph run with the closure on is
+// refused with a named reason and runs eager; closure off is not refused
+TEST(GlobalPhase, capture_refuses_the_axial_closure) {
+  if (!snapy_cuda_test_enabled()) GTEST_SKIP() << "CUDA is not available";
+  auto device = torch::Device(torch::kCUDA);
+  char const* reason = "the conserve-axial-momentum closure is on";
+  for (bool closure : {true, false}) {
+    auto mesh = cubed_mesh(closure, 5.e-6, device);
+    for (auto& b : mesh->blocks) b->options->execution("cuda-graph");
+    MeshVariables vars(mesh->blocks.size());
+    for (size_t b = 0; b < mesh->blocks.size(); ++b) {
+      auto block = mesh->blocks[b];
+      auto c = block->pcoord->options;
+      auto w = torch::zeros(
+          {block->phydro->peos->nvar(), c->nc3(), c->nc2(), c->nc1()},
+          torch::device(device).dtype(torch::kFloat64));
+      w[IDN].fill_(1.);
+      w[IPR].fill_(1.e5);
+      vars[b]["hydro_w"] = w;
+    }
+    mesh->initialize(vars);
+    for (size_t b = 0; b < mesh->blocks.size(); ++b) {
+      auto why = mesh->blocks[b]->execution_capability(vars[b]).eager_reasons;
+      std::string all;
+      for (auto const& r : why) all += "\n  - " + r;
+      bool named = std::any_of(why.begin(), why.end(), [&](auto const& r) {
+        return r.find(reason) != std::string::npos;
+      });
+      EXPECT_EQ(named, closure) << "closure " << closure << ", block " << b
+                                << ", eager_reasons:" << all;
+    }
+    double dt = mesh->max_time_step(vars);
+    int nstage = static_cast<int>(mesh->blocks[0]->pintg->stages.size());
+    for (int s = 0; s < nstage; ++s) mesh->forward(vars, dt, s);
+    auto r = mesh->execution_report();
+    if (closure)
+      EXPECT_EQ(r.at("captures"), 0) << "the closure on must not capture";
+    else
+      EXPECT_GT(r.at("captures"), 0) << "closure off still captures";
+  }
+}
+
 int main(int argc, char** argv) {
   testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
