@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <yaml-cpp/yaml.h>
 
+#include <chrono>
 #include <fstream>
 #include <kintera/thermo/thermo.hpp>
 #include <limits>
@@ -267,6 +268,47 @@ INSTANTIATE_TEST_SUITE_P(
                  "1.e5, potential-temperature: [300., 312.], height: [0., "
                  "6.4e3]}}}"}),
     [](auto const& p) { return std::string(std::get<0>(p.param)); });
+
+// (6) initialize fills kintera's reference cache on the fresh and the restart
+// path (CANOE-79 F4): the stage's zero-departure call returns exactly 0 and
+// hits it (no reference solve: faster than a forced miss)
+TEST(ReferenceColumn, initialize_fills_the_reference_cache) {
+  for (auto dev : {torch::kCPU, torch::kCUDA}) {
+    if (dev == torch::kCUDA && !snapy_cuda_test_enabled()) continue;
+    // a restart loads onto the layout's device, which DEVICE sets
+    setenv("DEVICE", dev == torch::kCUDA ? "cuda" : "cpu", 1);
+    auto path = deck("cache");
+    auto a = make_block(path);
+    a->to(dev);
+    auto va = initialize(a, 0.);
+    Restart r(a, va);
+    auto b = make_block(path);
+    b->to(dev);
+    Variables vb;
+    b->initialize(vb, r.file.c_str());
+    for (auto block : {a, b}) {
+      auto rho = block->phydro->reference_rows(), e = block->phydro->u_ref()[1];
+      auto call = [&] {
+        auto t0 = std::chrono::steady_clock::now();
+        auto out = block->thermo()->forward_increments(
+            rho, e, torch::zeros_like(rho), torch::zeros_like(e), false);
+        EXPECT_EQ(out.abs().max().item<double>(), 0.);
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                             t0)
+            .count();
+      };
+      double hit = call();  // the first call after initialize
+      block->thermo()->reset_reference_increment();
+      double miss = call();
+      std::printf("cache %s %s: first call %.3e s, forced miss %.3e s\n",
+                  c10::DeviceTypeName(dev).c_str(),
+                  block.get() == a.get() ? "fresh" : "restart", hit, miss);
+      EXPECT_LT(hit, 0.8 * miss);
+    }
+    std::remove(path.c_str());
+  }
+  unsetenv("DEVICE");
+}
 
 // (3) the column rides the restart with the #367 metadata and comes back bit
 // for bit, as do the reference and the stored state

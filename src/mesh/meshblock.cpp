@@ -423,7 +423,11 @@ void MeshBlockImpl::build_reference_column(torch::Tensor const &hydro_w) {
   auto const &th = phydro->options->eos()->thermo();
   int n = col.rho_c.size(0);
   if (ny > 0 && th && th->reactions().size() > 0) {
-    auto w = torch::zeros({nvar, 1, 1, n}, f64);
+    // the solve runs where the EOS and kintera live (the block's device)
+    for (auto *t :
+         {&col.rho_c, &col.pres_c, &col.temp_c, &col.yfrac, &col.pres_f})
+      *t = t->to(hydro_w.device());
+    auto w = torch::zeros({nvar, 1, 1, n}, f64.device(hydro_w.device()));
     auto energy = [&](torch::Tensor const &p) {
       w[IDN].copy_(col.rho_c.view({1, 1, n}));
       w[IPR].copy_(p.view({1, 1, n}));
@@ -466,6 +470,17 @@ void MeshBlockImpl::build_reference_column(torch::Tensor const &hydro_w) {
     w_ref[row] = c[row == IDN ? 0 : 1].view({1, 1, -1});
   for (int n = 0; n < ny; ++n) w_ref[ICY + n] = c[3 + n].view({1, 1, -1});
   phydro->set_reference(peos->compute("W->U", {w_ref}));
+  prime_reference_increment();
+}
+
+void MeshBlockImpl::prime_reference_increment() {
+  auto const &th = phydro->options->eos()->thermo();
+  if (!th || th->reactions().empty() || !phydro->species_ref().defined() ||
+      phydro->species_ref().size(0) == 0)
+    return;
+  auto rho = phydro->reference_rows(), e = phydro->u_ref()[1];
+  thermo()->forward_increments(rho, e, torch::zeros_like(rho),
+                               torch::zeros_like(e), /*warm_start=*/false);
 }
 
 void MeshBlockImpl::finalize_initialization(Variables &vars) {
