@@ -456,3 +456,56 @@ INSTANTIATE_TEST_SUITE_P(
                 "reflecting, x2-inner: periodic, x2-outer: periodic}}}",
                 "x1 inner boundary must be a reflecting wall"}),
     [](auto const& p) { return std::string(std::get<0>(p.param)); });
+
+// (8) the x1 wall ghosts carry p' by even parity of its non-hydrostatic part:
+// a cold layer on the ground in hydrostatic balance stays as near rest as
+// with key off (an even mirror of p' drops rho' g dz at the wall)
+TEST(ReferenceColumn, wall_ghosts_hold_a_cold_layer) {
+  double const rd = 8.31446261815324 / 29.e-3, cp = 3.5 * rd;
+  std::string path[2] = {
+      deck("cold_off", DRY ", perturbation: false, reference-column: '-'}}"),
+      deck("cold_on", DRY "}}")};
+  for (auto dev : {torch::kCPU, torch::kCUDA}) {
+    if (dev == torch::kCUDA && !snapy_cuda_test_enabled()) continue;
+    double wmax[2];
+    for (bool on : {false, true}) {
+      auto block = make_block(path[on]);
+      block->to(dev);
+      auto const& c = block->pcoord;
+      int ng = c->options->nghost();
+      // theta 290 K at the ground to 300 K at 1 km; Exner integrated upward
+      auto z = c->x1v.to(torch::kCPU, torch::kFloat64);
+      auto th = 300. - 10. * (1. - z / 1.e3).clamp_min(0.);
+      auto pi = torch::empty_like(z);
+      auto zp = z.accessor<double, 1>();
+      auto tp = th.accessor<double, 1>();
+      auto pp = pi.accessor<double, 1>();
+      pp[0] = 1. - 9.8 * zp[0] / (cp * tp[0]);
+      for (int i = 1; i < z.size(0); ++i)
+        pp[i] = pp[i - 1] -
+                9.8 * (zp[i] - zp[i - 1]) / (cp * 0.5 * (tp[i] + tp[i - 1]));
+      auto w = torch::zeros({block->phydro->peos->nvar(), c->options->nc3(),
+                             c->options->nc2(), c->options->nc1()},
+                            c->x1v.options().dtype(torch::kFloat64));
+      auto p = (1.e5 * pi.pow(cp / rd)).to(w.device()).view({1, 1, -1});
+      w[IPR] = p.expand_as(w[IPR]);
+      w[IDN] = (p / (rd * (th * pi).to(w.device()).view({1, 1, -1})))
+                   .expand_as(w[IDN]);
+      Variables vars{{"hydro_w", w}};
+      block->initialize(vars);
+      for (int step = 0; step < 200; ++step)
+        for (int stage = 0; stage < block->pintg->stages.size(); ++stage)
+          block->forward(vars, 0.5, stage);
+      wmax[on] = vars["hydro_w"][IVX]
+                     .narrow(-1, ng, c->options->nc1() - 2 * ng)
+                     .abs()
+                     .max()
+                     .item<double>();
+      std::printf("cold layer key %s (%s), 100 s: max |w| %.3e m/s\n",
+                  on ? "on" : "off", c10::DeviceTypeName(dev).c_str(),
+                  wmax[on]);
+    }
+    EXPECT_LE(wmax[1], 2. * wmax[0]);
+  }
+  for (auto const& f : path) std::remove(f.c_str());
+}
