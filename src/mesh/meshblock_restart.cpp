@@ -209,7 +209,10 @@ double MeshBlockImpl::_init_from_restart(Variables &vars, std::string fname) {
     }
     if (!stored) phydro->sub_reference_(hydro_u);
     // kintera's reference cache is per module: fill it again (CANOE-79 F4)
-    if (phydro->options->perturbation()) prime_reference_increment();
+    if (phydro->options->perturbation()) {
+      phydro->store_reference_rows();
+      prime_reference_increment();
+    }
   }
 
   if (policy.fp32() || phydro->options->perturbation_flux()) {

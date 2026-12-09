@@ -288,6 +288,11 @@ TEST(ReferenceColumn, initialize_fills_the_reference_cache) {
     b->initialize(vb, r.file.c_str());
     for (auto block : {a, b}) {
       auto rho = block->phydro->reference_rows(), e = block->phydro->u_ref()[1];
+      // the rows the setup call passed are the stored ones: a later call
+      // returns the same storage (kintera#170 matches by storage in capture)
+      auto again = block->phydro->reference_rows();
+      EXPECT_EQ(again.data_ptr(), rho.data_ptr());
+      EXPECT_EQ(again.strides(), rho.strides());
       auto call = [&] {
         auto t0 = std::chrono::steady_clock::now();
         auto out = block->thermo()->forward_increments(
