@@ -256,6 +256,14 @@ class HydroImpl : public torch::nn::Cloneable<HydroImpl> {
   //! (stored once by store_reference_rows, so every caller gets one storage)
   torch::Tensor reference_rows() const { return pref->get("rows0"); }
   void store_reference_rows();
+  //! kintera's (rho_ref, e_ref) for a block of shape `n` (n3, n2, n1): views
+  //! of the stored rows and energy, so every caller (the setup call, a
+  //! stage) passes the same data pointer, sizes and strides (kintera#170)
+  std::pair<torch::Tensor, torch::Tensor> reference_for(
+      torch::IntArrayRef n) const {
+    auto rho = reference_rows();
+    return {rho.expand({rho.size(0), n[0], n[1], n[2]}), u_ref()[1].expand(n)};
+  }
   //! `t` has the full block shape the reference covers (nvar, n3, n2, n1)
   bool is_full_block(torch::Tensor const& t) const {
     if (!has_reference() || t.dim() != 4 || t.size(0) <= IPR) return false;

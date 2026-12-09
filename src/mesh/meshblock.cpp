@@ -478,7 +478,9 @@ void MeshBlockImpl::prime_reference_increment() {
   if (!th || th->reactions().empty() || !phydro->species_ref().defined() ||
       phydro->species_ref().size(0) == 0)
     return;
-  auto rho = phydro->reference_rows(), e = phydro->u_ref()[1];
+  // the block-shaped views a stage passes, by reference_for
+  auto const &c = pcoord->options;
+  auto [rho, e] = phydro->reference_for({c->nc3(), c->nc2(), c->nc1()});
   thermo()->forward_increments(rho, e, torch::zeros_like(rho),
                                torch::zeros_like(e), /*warm_start=*/false);
 }

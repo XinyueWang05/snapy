@@ -287,16 +287,31 @@ TEST(ReferenceColumn, initialize_fills_the_reference_cache) {
     Variables vb;
     b->initialize(vb, r.file.c_str());
     for (auto block : {a, b}) {
-      auto rho = block->phydro->reference_rows(), e = block->phydro->u_ref()[1];
+      auto rho = block->phydro->reference_rows();
+      auto const& ub = block->phydro->u_ref_like(va["hydro_u"]);
+      auto [rb, e] = block->phydro->reference_for(ub.sizes().slice(1));
       // the rows the setup call passed are the stored ones: a later call
       // returns the same storage (kintera#170 matches by storage in capture)
       auto again = block->phydro->reference_rows();
       EXPECT_EQ(again.data_ptr(), rho.data_ptr());
       EXPECT_EQ(again.strides(), rho.strides());
+      // the setup call's views (reference_for) are the ones a stage forms
+      // from the stored tensors (lane 3: expand to the block), rows and e
+      auto const& u = block->phydro->u_ref_like(va["hydro_u"]);
+      auto [rp, ep] = block->phydro->reference_for(u.sizes().slice(1));
+      int64_t rows = rho.size(0);
+      std::vector<int64_t> rs = {rows, u.size(1), u.size(2), u.size(3)};
+      auto rstage = block->phydro->reference_rows().expand(rs);
+      auto estage = block->phydro->u_ref()[1].expand(u.sizes().slice(1));
+      for (auto [x, y] : {std::pair{rp, rstage}, std::pair{ep, estage}}) {
+        EXPECT_EQ(x.data_ptr(), y.data_ptr());
+        EXPECT_EQ(x.strides(), y.strides());
+        EXPECT_EQ(x.sizes(), y.sizes());
+      }
       auto call = [&] {
         auto t0 = std::chrono::steady_clock::now();
         auto out = block->thermo()->forward_increments(
-            rho, e, torch::zeros_like(rho), torch::zeros_like(e), false);
+            rb, e, torch::zeros_like(rb), torch::zeros_like(e), false);
         EXPECT_EQ(out.abs().max().item<double>(), 0.);
         return std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                              t0)
@@ -313,6 +328,36 @@ TEST(ReferenceColumn, initialize_fills_the_reference_cache) {
     std::remove(path.c_str());
   }
   unsetenv("DEVICE");
+}
+
+// (7) a reference that varies across the block with uniform species (u0
+// full, species0 a column) stores its kintera rows on the common shape
+TEST(ReferenceColumn, rows_of_a_horizontally_varying_reference) {
+  auto path =
+      deck("varying", "{dynamics: {perturbation: false, anomaly: true}}");
+  auto block = make_block(path);
+  auto const& c = block->pcoord;
+  auto w = torch::zeros({block->phydro->peos->nvar(), c->options->nc3(),
+                         c->options->nc2(), c->options->nc1()},
+                        torch::kFloat64);
+  auto z = c->x1v.view({1, 1, -1});
+  auto x = torch::arange(c->options->nc2(), torch::kFloat64).view({1, -1, 1});
+  w[IPR] =
+      1.e5 * torch::exp(-z / (kRd * 290. / 9.8)) * (1. + 1.e-3 * torch::cos(x));
+  w[IDN] = 1.e5 * torch::exp(-z / (kRd * 290. / 9.8)).expand_as(w[IDN]) /
+           (kRd * 290.);  // uniform across: the species rows collapse
+  w[ICY].fill_(5.e-3);
+  Variables vars{{"hydro_w", w}};
+  block->initialize(vars);
+  auto rows = block->phydro->reference_rows();
+  EXPECT_EQ(block->phydro->u_ref().size(2), c->options->nc2());
+  EXPECT_EQ(block->phydro->species_ref().size(2), 1);
+  EXPECT_EQ(rows.sizes(),
+            torch::IntArrayRef({3, 1, c->options->nc2(), c->options->nc1()}));
+  EXPECT_TRUE(torch::equal(
+      rows.narrow(0, 1, 2),
+      block->phydro->species_ref().expand_as(rows.narrow(0, 1, 2))));
+  std::remove(path.c_str());
 }
 
 // (3) the column rides the restart with the #367 metadata and comes back bit
