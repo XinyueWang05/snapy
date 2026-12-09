@@ -252,6 +252,10 @@ class HydroImpl : public torch::nn::Cloneable<HydroImpl> {
     auto r = pref ? pref->get("species0") : torch::Tensor();
     return r.defined() && r.dim() == 4 ? r : torch::Tensor();
   }
+  //! kintera's rho_ref: the reference's dry row then its species rows, FP64
+  torch::Tensor reference_rows() const {
+    return torch::cat({u_ref()[0].unsqueeze(0), species_ref()});
+  }
   //! `t` has the full block shape the reference covers (nvar, n3, n2, n1)
   bool is_full_block(torch::Tensor const& t) const {
     if (!has_reference() || t.dim() != 4 || t.size(0) <= IPR) return false;
