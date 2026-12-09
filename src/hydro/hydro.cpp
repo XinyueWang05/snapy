@@ -612,9 +612,15 @@ void HydroImpl::set_reference(torch::Tensor const& u_full) {
 }
 
 void HydroImpl::store_reference_rows() {
+  // u0 and species0 collapse to a column independently: cat them on their
+  // common horizontal shape
   auto s = species_ref();
-  if (s.defined() && s.size(0) > 0)
-    pref->set("rows0", torch::cat({u_ref()[0].unsqueeze(0), s}));
+  if (!s.defined() || s.size(0) == 0) return;
+  auto r = u_ref()[0].unsqueeze(0);
+  int64_t n3 = std::max(r.size(1), s.size(1)),
+          n2 = std::max(r.size(2), s.size(2));
+  pref->set("rows0", torch::cat({r.expand({1, n3, n2, r.size(3)}),
+                                 s.expand({s.size(0), n3, n2, s.size(3)})}));
 }
 
 torch::Tensor HydroImpl::u_ref_like(torch::Tensor const& u) const {
