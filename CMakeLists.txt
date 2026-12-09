@@ -119,7 +119,9 @@ find_package(Harp REQUIRED)
 # into moist-mixture's fixed ivol/temp (EF-8)
 # >= 2.6.14: per-call log-SVP state (chengcli/kintera#160), so Mesh blocks run
 # chemistry concurrently
-find_package(Kintera 2.6.14 REQUIRED)
+# >= 2.7.0: ThermoY equilibrate_reference() and forward_increments(), used by
+# the static reference column of dynamics.perturbation (CANOE-79)
+find_package(Kintera 2.7.0 REQUIRED)
 #include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/kintera.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/fmt.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/gtest.cmake)
