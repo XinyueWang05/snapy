@@ -723,6 +723,11 @@ std::vector<std::string> StageExecutor::config_reasons(int block) const {
         "an x1 split (pz > 1): its relays inside the stage are not cut into "
         "segments yet (P2, P3)");
   if (pmb->eb_geometry()) why.push_back("embedded boundary geometry is set");
+  // #420: under capture the closure on drifts as the closure off
+  if (pmb->phydro->paam->closes())
+    why.push_back(
+        "the conserve-axial-momentum closure is on (exact); capture does not "
+        "close the axial momentum (#420)");
   auto source_reasons = pmb->phydro->sources.capture_reasons();
   why.insert(why.end(), source_reasons.begin(), source_reasons.end());
   // an outflow (radiating) ghost fill checks its inputs on the host (#314):
