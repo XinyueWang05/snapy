@@ -608,6 +608,13 @@ void HydroImpl::set_reference(torch::Tensor const& u_full) {
   if (torch::equal(species, species_col.expand_as(species)))
     species = species_col;
   pref->set("species0", species);
+  store_reference_rows();
+}
+
+void HydroImpl::store_reference_rows() {
+  auto s = species_ref();
+  if (s.defined() && s.size(0) > 0)
+    pref->set("rows0", torch::cat({u_ref()[0].unsqueeze(0), s}));
 }
 
 torch::Tensor HydroImpl::u_ref_like(torch::Tensor const& u) const {
