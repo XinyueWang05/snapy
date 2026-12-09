@@ -585,19 +585,39 @@ torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
     torch::Tensor wtmp;
     if (options->perturbation()) {
       // static column (CANOE-77/82): reconstruct rho', u and p' with no
-      // scan; x1 ghosts at a reflecting wall take rho', p' by even parity
+      // scan; x1 ghosts at a reflecting wall take rho' by even parity and
+      // p' by even parity of its non-hydrostatic part: p' about the static
+      // column also carries the weight of rho' (dp'/dz = g rho'), which an
+      // even mirror would drop at the wall
       auto wp = wx1.clone();
       wp[IDN] = perturb.density_delta, wp[IPR] = perturb.pressure_delta;
       int il = pmb->pcoord->il(), iu = pmb->pcoord->iu();
+      int ng = pmb->pcoord->options->nghost();
+      auto z = pmb->pcoord->x1v;
+      double g1 = options->grav()->grav1();
       for (int f : {0, 1}) {
         if (!(f ? phys_x1outer : phys_x1inner) ||
             !is_reflecting(pmb->options->bfuncs()[f]))
           continue;
-        for (int k = 1; k <= pmb->pcoord->options->nghost(); ++k)
-          for (int row : {(int)IDN, (int)IPR})
-            wp[row]
-                .select(-1, f ? iu + k : il - k)
-                .copy_(wp[row].select(-1, f ? iu + 1 - k : il + k - 1));
+        int s = f ? 1 : -1;  // toward the ghosts
+        auto at = [&](int row, int i) { return wp[row].select(-1, i); };
+        // q: the hydrostatic pressure of rho' from the mirror's far end
+        std::vector<torch::Tensor> q(2 * ng);
+        int i0 = f ? iu - ng + 1 : il + ng - 1;  // q = 0 there
+        for (int k = 1; k <= ng; ++k)
+          at(IDN, f ? iu + k : il - k)
+              .copy_(at(IDN, f ? iu + 1 - k : il + k - 1));
+        q[0] = torch::zeros_like(at(IDN, i0));
+        for (int j = 1; j < 2 * ng; ++j) {
+          int i = i0 + s * j, h = i - s;
+          q[j] = q[j - 1] + g1 * 0.5 * (at(IDN, i) + at(IDN, h)) *
+                                (z[i] - z[h]).to(wp.options());
+        }
+        for (int k = 1; k <= ng; ++k) {
+          int gi = ng - 1 + k, mi = ng - k;  // indices into q
+          at(IPR, f ? iu + k : il - k)
+              .copy_(at(IPR, f ? iu + 1 - k : il + k - 1) + q[gi] - q[mi]);
+        }
       }
       wtmp = precon1->forward(wp, DIM1, /*floor=*/false);
       // face totals for c and h: rho_h at a face is the mean of its cells
