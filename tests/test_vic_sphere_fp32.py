@@ -201,10 +201,14 @@ def gate(devices):
             tag = f"{device} VIC {scheme} {'moist' if moist else 'dry'}"
             failed += score(tag, *run(device, "float32", scheme, moist), *p64,
                             MOIST_ROWS if moist else ROWS)
-            if scheme == 9 and not moist and (
-                    device == "cpu" or torch.cuda.device_count() > 1):
-                failed += score(f"{tag} two ranks", *run_two_ranks(device),
-                                *p64, ROWS)
+            if scheme != 9 or moist:
+                continue
+            if device == "cuda" and torch.cuda.device_count() < 2:
+                print(f"SKIP {tag} two ranks: needs two visible CUDA devices, "
+                      f"found {torch.cuda.device_count()}", flush=True)
+                continue
+            failed += score(f"{tag} two ranks", *run_two_ranks(device), *p64,
+                            ROWS)
     assert not failed, "; ".join(failed)
 
 
@@ -233,6 +237,9 @@ def main():
         return worker(a)
     if a.case == "refusal":
         return refusal()
+    if not a.device and not build_has_cuda():
+        print("SKIP cuda arms: no CUDA build or no visible CUDA device",
+              flush=True)
     gate(a.device or (["cpu"] + (["cuda"] if build_has_cuda() else [])))
     print("PASS", flush=True)
 
