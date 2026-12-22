@@ -434,6 +434,34 @@ def case_cache():
     print(f"metric cache ({device}): no cross-dtype op in the FP32 metric terms")
 
 
+def corrected_pe(block, rho1):
+    """the potential energy the shared x1 work keeps exact with E'
+    (src/hydro/gravity_work.hpp, corrected_pe_work): P = sum V [rho'
+    phi(r_c) - grav1 <(r - r_c)^2> d rho'/dr], r_c the r^2 centroid
+    (radial_mid on gnomonic-equiangle), the slope the three-point
+    quadratic one (one-sided at the x1 walls)"""
+    xf = buf(block, "coord.x1f").double()[NG:-NG]
+    xv = buf(block, "coord.x1v").double()[NG:-NG]
+    h = xf[1:] - xf[:-1]
+    rb = 0.5 * (xf[1:] + xf[:-1])
+    vol = rb * rb * h + h ** 3 / 12.0
+    shift = rb * h ** 3 / (6.0 * vol)
+    var = (rb * rb * h ** 3 / 12.0 + h ** 5 / 80.0) / vol - shift * shift
+    rc = rb + shift
+    n = xv.numel()
+    j = torch.arange(n).clamp(1, n - 2) - 1
+    a, b_, c = xv[j], xv[j + 1], xv[j + 2]
+    x = xv
+    # derivative at x of the quadratic through (a, b_, c)
+    w0 = (2 * x - b_ - c) / ((a - b_) * (a - c))
+    w1 = (2 * x - a - c) / ((b_ - a) * (b_ - c))
+    w2 = (2 * x - a - b_) / ((c - a) * (c - b_))
+    slope = w0 * rho1[..., j] + w1 * rho1[..., j + 1] + w2 * rho1[..., j + 2]
+    # phi gauged to zero at the inner wall: sum(rho' V) changes only by
+    # rounding, and g R0 times that rounding is not the work's error
+    return GRAV * (rho1 * (rc - R0) + var * slope)
+
+
 def case_gravity_work():
     def lift(block, w):
         r = buf(block, "coord.x1v").double().view(1, 1, -1)
@@ -441,33 +469,6 @@ def case_gravity_work():
 
     mesh = build_or_red(deck())
     state = rest_state(mesh, lift)
-
-    def corrected_pe(block, rho1):
-        """the potential energy the shared x1 work keeps exact with E'
-        (src/hydro/gravity_work.hpp, corrected_pe_work): P = sum V [rho'
-        phi(r_c) - grav1 <(r - r_c)^2> d rho'/dr], r_c the r^2 centroid
-        (radial_mid on gnomonic-equiangle), the slope the three-point
-        quadratic one (one-sided at the x1 walls)"""
-        xf = buf(block, "coord.x1f").double()[NG:-NG]
-        xv = buf(block, "coord.x1v").double()[NG:-NG]
-        h = xf[1:] - xf[:-1]
-        rb = 0.5 * (xf[1:] + xf[:-1])
-        vol = rb * rb * h + h ** 3 / 12.0
-        shift = rb * h ** 3 / (6.0 * vol)
-        var = (rb * rb * h ** 3 / 12.0 + h ** 5 / 80.0) / vol - shift * shift
-        rc = rb + shift
-        n = xv.numel()
-        j = torch.arange(n).clamp(1, n - 2) - 1
-        a, b_, c = xv[j], xv[j + 1], xv[j + 2]
-        x = xv
-        # derivative at x of the quadratic through (a, b_, c)
-        w0 = (2 * x - b_ - c) / ((a - b_) * (a - c))
-        w1 = (2 * x - a - c) / ((b_ - a) * (b_ - c))
-        w2 = (2 * x - a - b_) / ((c - a) * (c - b_))
-        slope = w0 * rho1[..., j] + w1 * rho1[..., j + 1] + w2 * rho1[..., j + 2]
-        # phi gauged to zero at the inner wall: sum(rho' V) changes only by
-        # rounding, and g R0 times that rounding is not the work's error
-        return GRAV * (rho1 * (rc - R0) + var * slope)
 
     def budget():
         """sum((E' + P') V) and sum((|E'| + |P'|) V), the round-off scale"""
