@@ -11,6 +11,13 @@ the correction. The initial state is the key's own reference column plus a
 localized pressure pulse on panel 1 (Gaussian in all three directions, peak
 1e-3 of the local pressure), so radial and lateral momentum both develop.
 
+A moist case repeats the comparison with VIC 9 on the coupled_sphere moist
+deck of test_acoustic_sphere.py (H2O vapor and cloud from
+test_reference_column.yaml, LMARS, EOS limiter on, vapor mass fraction 1e-3
+in the reference column, initial vapor 1e-3 and cloud 2e-4) with the
+acoustic filter off, the same pulse, and two more scored rows, rho_v' and
+rho_c'.
+
 Arms, identical except for dynamics.precision:
   P32  precision float32, implicit-precision auto (the FP64 column solve the
        policy selects on the sphere under the key)
@@ -33,24 +40,40 @@ is not yet pinned, and the P64 control line shows whether the printed
 definition closes.
 
   python test_vic_sphere_fp32.py [--scheme 9|1] [--steps N] [--device cpu|cuda]
+                                [--no-moist]
 With no --device the test runs on CPU and, in a CUDA build, on CUDA.
 """
 import argparse
 import os
+from pathlib import Path
 import sys
 
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cuda_build import build_has_cuda  # noqa: E402
-from snapy import kIDN, kIPR  # noqa: E402
+import yaml  # noqa: E402
+from snapy import kICY, kIDN, kIPR  # noqa: E402
 from test_pert_sphere import (  # noqa: E402
-    DEPTH, GRAV, NG, R0, buf, build_or_red, deck, interior, rest_state, step)
+    DEPTH, GRAV, NG, R0, analytic_state, buf, build_or_red, deck, interior,
+    rest_state, step)
 
 DT = 20.0
 L2_TOL, LINF_TOL = 2.0e-4, 1.0e-3
 MASS_STEP_TOL, MASS_WINDOW_TOL = 1.0e-6, 1.0e-5
 ROWS = {"rho'": [kIDN], "rho u1": [1], "rho u2": [2], "rho u3": [3], "E'": [kIPR]}
+MOIST_ROWS = {**ROWS, "rho_v'": [kICY], "rho_c'": [kICY + 1]}
+MOIST = Path(__file__).with_name("test_reference_column.yaml")
+
+
+def pulse(block, w):
+    """localized 1e-3 pressure pulse in the lower column of one panel"""
+    r = buf(block, "coord.x1v").double().view(1, 1, -1)
+    y = buf(block, "coord.x2v").double().view(1, -1, 1)
+    z = buf(block, "coord.x3v").double().view(-1, 1, 1)
+    g = torch.exp(-((r - R0 - 0.4 * DEPTH) / 3.0e3) ** 2
+                  - (y / 0.12) ** 2 - (z / 0.12) ** 2)
+    w[kIPR] *= 1.0 + 1.0e-3 * g
 
 
 def make(device, precision, scheme):
@@ -61,17 +84,37 @@ def make(device, precision, scheme):
     mesh = build_or_red(cfg, device, f"the key-on {precision} VIC sphere deck")
     panels = iter(range(len(mesh.blocks)))
 
-    def pulse(block, w):
-        if next(panels) != 1:
-            return
-        r = buf(block, "coord.x1v").double().view(1, 1, -1)
-        y = buf(block, "coord.x2v").double().view(1, -1, 1)
-        z = buf(block, "coord.x3v").double().view(-1, 1, 1)
-        g = torch.exp(-((r - R0 - 0.4 * DEPTH) / 3.0e3) ** 2
-                      - (y / 0.12) ** 2 - (z / 0.12) ** 2)
-        w[kIPR] *= 1.0 + 1.0e-3 * g
+    def pulse_one(block, w):
+        if next(panels) == 1:
+            pulse(block, w)
 
-    return mesh, rest_state(mesh, pulse)
+    return mesh, rest_state(mesh, pulse_one)
+
+
+def make_moist(device, precision, scheme):
+    """the coupled_sphere moist deck (H2O vapor + cloud, lmars, limiter on)
+    with the acoustic filter off, the same pulse on the same panel"""
+    moist = yaml.safe_load(MOIST.read_text())
+    cfg = deck(**{"species": moist["species"],
+                  "reactions": moist["reactions"],
+                  "dynamics/precision": precision,
+                  "geometry/cells/nx1": 16,
+                  "dynamics/riemann-solver/type": "lmars",
+                  "dynamics/equation-of-state/limiter": True,
+                  "dynamics/reference-column/mass-fractions":
+                      {"H2O": [0.001, 0.001]},
+                  "integration/implicit-scheme": scheme,
+                  "integration/implicit-precision": "auto"})
+    mesh = build_or_red(cfg, device,
+                        f"the key-on {precision} moist VIC sphere deck")
+    state = analytic_state(mesh)
+    for panel, (b, v) in enumerate(zip(mesh.blocks, state)):
+        w = v["hydro_w"]
+        w[kICY], w[kICY + 1] = 0.001, 0.0002
+        if panel == 1:
+            pulse(b, w)
+    state, _ = mesh.initialize(state)
+    return mesh, state
 
 
 def stored(mesh, state):
@@ -98,8 +141,8 @@ def inventories(mesh, state):
     return dm, de, m, e
 
 
-def run(device, precision, scheme, steps):
-    mesh, state = make(device, precision, scheme)
+def run(device, precision, scheme, steps, moist=False):
+    mesh, state = (make_moist if moist else make)(device, precision, scheme)
     dm0, de0, m0, e0 = inventories(mesh, state)
     worst_step, prev = 0.0, dm0
     for cycle in range(1, steps + 1):
@@ -114,13 +157,14 @@ def run(device, precision, scheme, steps):
     return u, worst_step, abs(dm - dm0) / m0, abs(de - de0) / abs(e0)
 
 
-def check(device, scheme, steps):
-    p32, s32, w32, e32 = run(device, "float32", scheme, steps)
-    p64, s64, w64, e64 = run(device, "float64", scheme, steps)
+def check(device, scheme, steps, moist=False):
+    p32, s32, w32, e32 = run(device, "float32", scheme, steps, moist)
+    p64, s64, w64, e64 = run(device, "float64", scheme, steps, moist)
     mom = p64[:, 1:4].abs().max().item()
     failures = []
-    print(f"{device} VIC={scheme} dt={DT} steps={steps}  P32 vs key-on P64", flush=True)
-    for name, rows in ROWS.items():
+    print(f"{device} VIC={scheme} dt={DT} steps={steps} "
+          f"{'moist' if moist else 'dry'}  P32 vs key-on P64", flush=True)
+    for name, rows in (MOIST_ROWS if moist else ROWS).items():
         a, b = p32[:, rows], p64[:, rows]
         diff = (a - b)
         own = b.abs().max().item()
@@ -147,6 +191,8 @@ def main():
     ap.add_argument("--scheme", type=int, nargs="*", default=[9, 1])
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--device", nargs="*")
+    ap.add_argument("--no-moist", action="store_true",
+                    help="skip the moist VIC 9 arm")
     a = ap.parse_args()
     devices = a.device or (["cpu"] + (["cuda"] if build_has_cuda() else []))
     failed = []
@@ -154,10 +200,13 @@ def main():
         for scheme in a.scheme:
             failed += [f"{device} VIC={scheme} {f}"
                        for f in check(device, scheme, a.steps)]
+        if not a.no_moist:
+            failed += [f"{device} moist VIC=9 {f}"
+                       for f in check(device, 9, a.steps, moist=True)]
     if failed:
         print("FAIL:", "; ".join(failed), flush=True)
         sys.exit(1)
-    print("PASS all arms within the #419 dry moving-flow gate", flush=True)
+    print("PASS all arms within the #419 moving-flow gate", flush=True)
 
 
 if __name__ == "__main__":
