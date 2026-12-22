@@ -23,7 +23,8 @@ $$a_i = \frac{|A|_{i-1/2}A_{i-1/2} + |A|_{i+1/2}A_{i+1/2} + (A_{i+1/2}-A_{i-1/2}
 The energy row books the corrected-potential work, which keeps $E + P$
 exact for
 $P = \sum V[\rho\,\phi(r_c) - g_1\langle(r-r_c)^2\rangle\partial_r\rho]$,
-where $r_c$ is the $r^2$ centroid (`src/hydro/gravity_work.hpp`).
+where $r_c$ is the $r^2$ centroid (`src/hydro/gravity_work.hpp`) and $\rho$
+is the gas density: dry air plus all water, vapour and condensate.
 
 **Departure form.** The stored rows are $u' = u - \bar u(r)$, and the
 reference $\bar u$ is fixed in time. So $\delta' = \delta$, and the
@@ -49,6 +50,16 @@ directions, so the radial block does not depend on $\theta$.
 
 The curvature sources $v_t^2/r$ and $v_r v_t/r$ stay explicit.
 **Hypothesis:** they are not stiff, since $|v|/r \ll c/\Delta r$.
+
+**Budgets.** On the dry test deck, mass and $E+P$ close to about
+$10^{-14}$ per step in FP32. On the moist deck (vapour and cloud), mass
+closes to about $1.5\times10^{-11}$ per step in FP32. $E+P$ leaves about
+$2\times10^{-7}$ per step, the same in FP64, which is within the #419 limit of
+$10^{-6}$. With the VIC off, the moist $E+P$ closes to round-off. The
+residual also falls with $\Delta t$ and $\Delta r$, so it comes from the VIC
+step on moist columns and not from precision. **Hypothesis:** the VIC
+books the water's share of the gravity work less exactly than the dry air's;
+this has not been isolated.
 
 ## Precision policy
 

@@ -9,10 +9,10 @@ under dynamics.perturbation with precision: float32
                 and closed-domain budgets": per scored field relative L2 <=
                 2e-4 and normalized Linf <= 1e-3; P32 mass and E + P
                 residuals <= 1e-6 per step and <= 1e-5 over the window,
-                normalized by the initial totals. P is the corrected
-                potential energy the x1 gravity work keeps exact
-                (test_pert_sphere.corrected_pe). Momentum rows share the
-                momentum scale. Arms: dry VIC 9 and 1, moist VIC 9 (H2O vapor
+                normalized by the initial totals. Mass and P count dry air
+                and all water; P is the corrected potential energy the x1
+                gravity work keeps exact (test_pert_sphere.corrected_pe).
+                Momentum rows share the momentum scale. Arms: dry VIC 9 and 1, moist VIC 9 (H2O vapor
                 and cloud, LMARS, limiter on), and dry VIC 9 with P32 on two
                 ranks under torchrun (Gloo; UCX on two CUDA devices); CPU and,
                 in a CUDA build, CUDA.
@@ -88,17 +88,18 @@ def initialize(mesh, columns, moist):
 
 
 def sums(mesh, state):
-    """FP64 [mass change, E + P change, mass, E + P]: the changes sum the
-    stored departures (the reference is fixed, so it cancels exactly), the
-    totals normalize"""
+    """FP64 [mass change, E + P change, mass, E + P] of the gas, dry air plus
+    all water: the changes sum the stored departures (the reference is fixed,
+    so it cancels exactly), the totals normalize"""
     out = torch.zeros(4, dtype=torch.float64)
     for b, v in zip(mesh.blocks, state):
         vol = interior(b, coord(b).cell_volume()).double()
         for k, u in enumerate((v["hydro_u"], b.total_u(v))):
             u = interior(b, u).double()
-            out[2 * k] += float((vol * u[kIDN]).sum())
+            rho = u[kIDN] + u[kICY:].sum(0)
+            out[2 * k] += float((vol * rho).sum())
             out[2 * k + 1] += float(
-                (vol * (u[kIPR] + corrected_pe(b, u[kIDN]))).sum())
+                (vol * (u[kIPR] + corrected_pe(b, rho))).sum())
     return out
 
 
