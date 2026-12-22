@@ -781,10 +781,11 @@ snapy_add_python_test(test_acoustic_sphere_graph SCRIPT test_acoustic_sphere.py
   ARGS --case graph TIMEOUT 300 LABELS "python;hydro;perturbation;cuda")
 set_tests_properties(test_acoustic_sphere_graph_python PROPERTIES SKIP_RETURN_CODE 125)
 # R2-4 (#444): key-on FP32 VIC on the sphere (FP64 column solve) against the
-# key-on FP64 run, with the #419 moving-flow gate, dry VIC 9/1 and moist VIC 9
-# (CPU, and CUDA when built)
-snapy_add_python_test(test_vic_sphere_fp32 TIMEOUT 300
-                      LABELS "python;hydro;implicit;perturbation;cubed-sphere;fp32-dynamics")
+# key-on FP64 run, with the #419 moving-flow gate and mass and E + P budgets:
+# dry VIC 9/1, moist VIC 9 and two ranks under torchrun (Gloo; UCX on two GPUs)
+snapy_add_python_test(test_vic_sphere_fp32 TIMEOUT 600
+                      LABELS "python;hydro;implicit;perturbation;cubed-sphere;fp32-dynamics;parallel")
+set_tests_properties(test_vic_sphere_fp32_python PROPERTIES PROCESSORS 2)
 snapy_add_python_test(test_pert_tracer_walls SCRIPT test_acoustic_coupling.py
   ARGS --case tracer_walls TIMEOUT 120 LABELS "python;scalar;perturbation")
 snapy_add_python_test(test_acoustic_coupling TIMEOUT 300 LABELS "python;hydro;perturbation")

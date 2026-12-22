@@ -18,6 +18,9 @@ Cases, each P32 against P64:
             limiter on, vapor mass fraction 1e-3 in the reference column,
             initial vapor 1e-3 and cloud 2e-4), acoustic filter off, the same
             pulse, two more scored rows rho_v' and rho_c'
+  two-rank  dry VIC 9 with P32 on two ranks under torchrun, three panels per
+            rank (Gloo between CPU ranks; UCX through commux between two CUDA
+            devices, one rank each), against the one-process P64 run
 
 Arms, identical except for dynamics.precision:
   P32  precision float32, implicit-precision auto (the FP64 column solve the
@@ -41,23 +44,26 @@ budgets"):
     printed as the control.
 
   python test_vic_sphere_fp32.py [--scheme 9 1] [--steps N] [--device cpu cuda]
-                                 [--no-moist]
-With no --device the test runs on CPU and, in a CUDA build, on CUDA.
+                                 [--no-moist] [--no-two-rank]
+With no --device the test runs on CPU and, in a CUDA build, on CUDA; the
+two-rank CUDA arm needs two devices and a commux built with CUDA.
 """
 import argparse
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cuda_build import build_has_cuda  # noqa: E402
 import yaml  # noqa: E402
-from snapy import kICY, kIDN, kIPR  # noqa: E402
+from snapy import Mesh, MeshOptions, kICY, kIDN, kIPR  # noqa: E402
 from test_pert_sphere import (  # noqa: E402
-    DEPTH, R0, analytic_state, buf, build_or_red, coord, corrected_pe,
-    deck, interior, rest_state, step)
+    DEPTH, R0, analytic_state, buf, build_or_red, column_of, coord,
+    corrected_pe, deck, interior, rest_state, step)
 
 DT = 20.0
 L2_TOL, LINF_TOL = 2.0e-4, 1.0e-3
@@ -66,6 +72,7 @@ PULSE_PANEL = 1
 ROWS = {"rho'": [kIDN], "rho u1": [1], "rho u2": [2], "rho u3": [3], "E'": [kIPR]}
 MOIST_ROWS = {**ROWS, "rho_v'": [kICY], "rho_c'": [kICY + 1]}
 MOIST = Path(__file__).with_name("test_reference_column.yaml")
+TWO_RANK_TIMEOUT = 600  # seconds per torchrun: a hang fails here
 
 
 def dry_deck(precision, scheme):
@@ -223,6 +230,103 @@ def check(device, scheme, steps, moist=False):
     return score(tag, p32, s32, p64, s64, MOIST_ROWS if moist else ROWS)
 
 
+# --- two ranks ------------------------------------------------------------
+
+def worker(a):
+    """one rank of the two-rank P32 run: three panels, the key's column read
+    from the parent (the same deck's column, per panel), the same pulse"""
+    rank, local = int(os.environ["RANK"]), int(os.environ["LOCAL_RANK"])
+    device = torch.device("cpu")
+    if a.device == "cuda":
+        device = torch.device("cuda", local % torch.cuda.device_count())
+        os.environ["DEVICE_ID"] = str(device.index)
+    os.environ["DEVICE"] = a.device
+    cfg = dry_deck("float32", a.scheme)
+    cfg["distribute"]["blocks_per_process"] = 3
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False,
+                                     dir=a.out) as f:
+        yaml.safe_dump(cfg, f)
+    try:
+        opts = MeshOptions.from_yaml(f.name)
+        opts.blocks_per_process(3)
+        mesh = Mesh(opts)
+    finally:
+        os.unlink(f.name)
+    for block in mesh.blocks:
+        block.to(device)
+    columns = torch.load(os.path.join(a.out, "column.pt"))
+    state = []
+    for block in mesh.blocks:
+        cells = columns[panel_of(block)].to(device)
+        w = buf(block, "hydro.D").double().clone().zero_()
+        w[kIDN] = cells[0].view(1, 1, -1)
+        w[kIPR] = cells[1].view(1, 1, -1)
+        if panel_of(block) == PULSE_PANEL:
+            pulse(block, w)
+        state.append({"hydro_w": w})
+    state, _ = mesh.initialize(state)
+    assert all(v["hydro_u"].dtype == torch.float32 for v in state)
+    sums = advance(mesh, state, a.steps)
+    torch.save({"u": stored(mesh, state), "sums": sums},
+               os.path.join(a.out, f"rank{rank}.pt"))
+    print(f"rank {rank} on {device}: panels {sorted(stored(mesh, state))}",
+          flush=True)
+    return 0
+
+
+def two_rank_backend(device):
+    return "ucx" if device == "cuda" else "gloo"
+
+
+def launch_two_rank(device, scheme, steps, out):
+    """the two-rank P32 run; returns ({panel: stored}, summed budgets)"""
+    # the one-process column helper holds block i = panel i
+    torch.save({i: cells.double().cpu() for i, (cells, _) in
+                enumerate(column_of(dry_deck("float32", scheme), device))},
+               os.path.join(out, "column.pt"))
+    env = os.environ.copy()
+    env["BACKEND"] = two_rank_backend(device)
+    env.pop("DEVICE_ID", None)
+    env.pop("RANK", None)
+    cmd = [sys.executable, "-m", "torch.distributed.run", "--standalone",
+           "--nproc-per-node=2", str(Path(__file__).resolve()), "--worker",
+           "--out", out, "--device", device, "--scheme", str(scheme),
+           "--steps", str(steps)]
+    print("+", " ".join(cmd[1:]), f"(BACKEND={env['BACKEND']})", flush=True)
+    proc = subprocess.run(cmd, env=env, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=TWO_RANK_TIMEOUT)
+    print("\n".join(line for line in proc.stdout.splitlines()
+                    if line.startswith("rank ")) if proc.returncode == 0
+          else proc.stdout[-4000:], flush=True)
+    assert proc.returncode == 0, ("two-rank run exited with", proc.returncode)
+    parts = [torch.load(os.path.join(out, f"rank{r}.pt")) for r in range(2)]
+    u = {**parts[0]["u"], **parts[1]["u"]}
+    assert sorted(parts[0]["u"]) == [0, 1, 3], sorted(parts[0]["u"])
+    return u, parts[0]["sums"] + parts[1]["sums"]
+
+
+def check_two_rank(device, steps):
+    with tempfile.TemporaryDirectory(dir=os.getcwd()) as out:
+        p32, s32 = launch_two_rank(device, 9, steps, out)
+    p64, s64 = run(device, "float64", 9, steps)
+    one, _ = run(device, "float32", 9, steps)
+    same = all(torch.equal(p32[k], one[k]) for k in range(6))
+    gap = max((p32[k] - one[k]).abs().max().item() for k in range(6))
+    print(f"{device} two-rank P32 against one-process P32: "
+          f"{'bitwise equal' if same else f'max |diff| {gap:.3e}'} "
+          "(printed, not asserted)", flush=True)
+    tag = (f"{device} two ranks ({two_rank_backend(device)}) VIC=9 dt={DT} "
+           f"steps={steps} dry")
+    return score(tag, p32, s32, p64, s64, ROWS)
+
+
+def two_gpu_ready():
+    if not build_has_cuda() or torch.cuda.device_count() < 2:
+        return False
+    from run_exchange_backend import commux_has_cuda_support
+    return commux_has_cuda_support()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scheme", type=int, nargs="*", default=[9, 1])
@@ -230,7 +334,14 @@ def main():
     ap.add_argument("--device", nargs="*")
     ap.add_argument("--no-moist", action="store_true",
                     help="skip the moist VIC 9 case")
+    ap.add_argument("--no-two-rank", action="store_true",
+                    help="skip the two-rank case")
+    ap.add_argument("--worker", action="store_true")
+    ap.add_argument("--out")
     a = ap.parse_args()
+    if a.worker:
+        a.device, a.scheme = a.device[0], a.scheme[0]
+        return worker(a)
     devices = a.device or (["cpu"] + (["cuda"] if build_has_cuda() else []))
     failed = []
     for device in devices:
@@ -240,6 +351,14 @@ def main():
         if not a.no_moist:
             failed += [f"{device} moist VIC=9 {f}"
                        for f in check(device, 9, a.steps, moist=True)]
+        if a.no_two_rank:
+            continue
+        if device == "cuda" and not two_gpu_ready():
+            print("cuda two ranks: not run (needs two CUDA devices and a "
+                  "commux built with CUDA)", flush=True)
+            continue
+        failed += [f"{device} two ranks {f}"
+                   for f in check_two_rank(device, a.steps)]
     if failed:
         print("FAIL:", "; ".join(failed), flush=True)
         sys.exit(1)
