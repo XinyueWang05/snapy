@@ -12,6 +12,7 @@ usage: python test_consistent_temperature.py [--cuda]
 import os
 import sys
 import tempfile
+from pathlib import Path
 
 import torch
 import yaml
@@ -142,44 +143,41 @@ def test_at_rest_bitwise(device):
     assert torch.equal(u_off, u_on)
 
 
-def test_refuses_perturbation():
-    cfg = yaml.safe_load(DECK)
-    cfg["dynamics"]["perturbation"] = True
+def _refused_only_with_key(cfg, phrase, absent=None):
+    """The deck must build with the key off (so a refusal with the key on is the
+    guard's) and must be refused with the key on, with the guard's own message."""
+    make_mesh(cfg)
     cfg["dynamics"]["reconstruct"]["vertical"][KEY] = True
     try:
         make_mesh(cfg)
     except RuntimeError as err:
-        assert "perturbation" in str(err), err
+        assert phrase in str(err), err
+        assert absent is None or absent not in str(err), err
     else:
-        raise AssertionError("key accepted with dynamics/perturbation")
+        raise AssertionError("key accepted: " + phrase)
+
+
+def test_refuses_perturbation():
+    # a deck with a valid reference column (the perturbation path needs one;
+    # without it the mesh is refused earlier for that reason, not by the guard)
+    cfg = yaml.safe_load(Path(__file__).with_name("test_reference_column.yaml").read_text())
+    _refused_only_with_key(cfg, "not available with dynamics/perturbation", "perturbation-flux")
 
 
 def test_refuses_perturbation_flux_and_fp32():
-    for key, value, word in (
-        ("perturbation-flux", True, "perturbation-flux"),
-        ("precision", "float32", "float64"),
-    ):
-        cfg = yaml.safe_load(DECK)
-        cfg["dynamics"][key] = value
-        cfg["dynamics"]["reconstruct"]["vertical"][KEY] = True
-        try:
-            make_mesh(cfg)
-        except RuntimeError as err:
-            assert word in str(err), err
-        else:
-            raise AssertionError("key accepted with dynamics/%s" % key)
+    cfg = yaml.safe_load(DECK)
+    cfg["dynamics"]["anomaly"] = True
+    cfg["dynamics"]["perturbation-flux"] = True
+    _refused_only_with_key(cfg, "not available with dynamics/perturbation-flux")
+    cfg = yaml.safe_load(DECK)
+    cfg["dynamics"]["precision"] = "float32"
+    _refused_only_with_key(cfg, "requires dynamics/precision float64")
 
 
 def test_refuses_column_solve():
     cfg = yaml.safe_load(DECK)
     cfg["integration"]["implicit-scheme"] = 1
-    cfg["dynamics"]["reconstruct"]["vertical"][KEY] = True
-    try:
-        make_mesh(cfg)
-    except RuntimeError as err:
-        assert "implicit-scheme 0" in str(err), err
-    else:
-        raise AssertionError("key accepted with the column solve")
+    _refused_only_with_key(cfg, "requires integration/implicit-scheme 0")
 
 
 if __name__ == "__main__":

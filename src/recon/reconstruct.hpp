@@ -174,15 +174,6 @@ class ReconstructImpl : public torch::nn::Cloneable<ReconstructImpl> {
   //! without a parent Hydro.
   void consistent_faces(torch::Tensor const& w, int dim, torch::Tensor faces);
 
-  //! forget the cached cell temperature: called at the start of every hydro
-  //! stage, so that a state refilled in place by a kernel that does not
-  //! raise the version counter can never be served from the cache
-  void clear_cache() {
-    tcell_src_ = torch::Tensor();
-    tcell_ = torch::Tensor();
-    tcell_version_ = -1;
-  }
-
   //! FaceFloor's counts of the last forward (C.rst 3.7): (row, mask) pairs,
   //! row 0 density, 1 pressure, 2 species (a face counts once for any
   //! species row), mask a bool tensor over each side of the faces il..iu+1
@@ -191,14 +182,6 @@ class ReconstructImpl : public torch::nn::Cloneable<ReconstructImpl> {
   //! that ran posts a pair, so a forward with the floors off launches
   //! nothing for the census. Empty without a parent Hydro.
   std::vector<std::pair<int, torch::Tensor>> floored;
-
- private:
-  //! cell temperature of the last state seen by consistent_faces, reused
-  //! across the directions; the source tensor is held so that its storage
-  //! cannot be reused under the cache, and its version counter is checked
-  torch::Tensor tcell_src_;
-  int64_t tcell_version_ = -1;
-  torch::Tensor tcell_;
 };
 
 TORCH_MODULE(Reconstruct);
