@@ -210,9 +210,11 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
       torch::cat({density.narrow(-1, 0, 1), density.narrow(-1, 0, n1 - 1)}, -1);
   wtmp[ILT][IDN].copy_(torch::where(dkl, dl, rho_below));
   wtmp[IRT][IDN].copy_(torch::where(dkr, dr, density));
-  // consistent-temperature closure on the restored faces (FP64 state only:
-  // the narrowed FP32 input keeps no full cell state to take T from)
-  if (recon.options->consistent_temperature() && !narrow_input)
+  // consistent-temperature closure on the restored faces: FP64 state only
+  // (the narrowed FP32 input keeps no full cell state to take T from) and
+  // not on the split path, whose face pressure row is the perturbation
+  // about pressure_base1, not the total the closure's EOS call needs
+  if (recon.options->consistent_temperature() && !narrow_input && !split)
     recon.consistent_faces(wx1, DIM1, wtmp);
   // key 4, after the floors: the wall face mirrors its owned side, v* = 0
   for (int s : {0, 1}) {

@@ -1,5 +1,6 @@
 // C/C++
 #include <limits>
+#include <tuple>
 
 // torch
 #include <torch/csrc/autograd/functions/utils.h>
@@ -332,43 +333,53 @@ void ReconstructImpl::consistent_faces(torch::Tensor const& w, int dim,
   int64_t nface = length - 2 * radius - 1;
   if (nface <= 0) return;
 
-  // the cell temperature, reconstructed with the species interpolator
-  auto tcell = phydro->peos->compute("W->T", {w});
+  // the cell temperature, computed once per state: the three directions of a
+  // stage reconstruct the same w (same storage and version)
+  auto key = std::make_tuple(w.data_ptr(), w._version(), w.numel());
+  if (!tcell_.defined() || key != tcell_key_) {
+    tcell_ = phydro->peos->compute("W->T", {w});
+    tcell_key_ = key;
+  }
   auto tvec = faces.sizes().vec();
   tvec[1] = 1;
   auto tface = torch::empty(tvec, faces.options());
-  paired_faces(*pinterp1, tcell.unsqueeze(0).to(faces.scalar_type()), dim,
+  paired_faces(*pinterp1, tcell_.unsqueeze(0).to(faces.scalar_type()), dim,
                tface, /*compact=*/false);
 
   // where the closure acts: (a) the composition varies across the face's
-  // stencil, cells i - radius - 1 .. i + radius of face i, in any species,
-  // beyond round-off (roll wraps only into faces outside the range above);
+  // stencil, cells i - radius - 1 .. i + radius of face i (window j of
+  // unfold = face j + radius + 1), in any species, beyond round-off;
   // (b) the face carries transport, |u_n| > umin on either side. The error
   // being closed is advective (heat carried with the mass flux at the wrong
   // temperature), so a face at rest is left as reconstructed: there the
   // gravity-balanced references keep a steep contact stable, and a
   // consistent face density would re-open that growth (study part 3).
-  auto y = w.narrow(0, ICY, ny);
-  auto vary = torch::zeros_like(y.select(0, 0), torch::kBool);
-  for (int k = -radius - 1; k <= radius; ++k) {
-    if (k == 0) continue;
-    vary |= ((torch::roll(y, {-k}, {dim}) - y).abs() > 1e-14).any(0);
-  }
-  auto act = vary.narrow(dim - 1, start, nface);
+  // window j = cells j .. j + 2 radius + 1 = the stencil of face j + radius
+  // + 1, whose own cell i sits at window position radius + 1; the criterion
+  // is |y(cell) - y(i)| > 1e-14 for any cell of the window and any species
+  auto win = w.narrow(0, ICY, ny).unfold(dim, 2 * radius + 2, 1);
+  auto centre = win.narrow(-1, radius + 1, 1);
+  auto act = ((win - centre).abs().amax(-1) > 1e-14).any(0);
   int ivx = IVX + (w.dim() - 1 - dim);  // normal velocity row of `dim`
   auto ul = faces[ILT][ivx].narrow(dim - 1, start, nface).abs();
   auto ur = faces[IRT][ivx].narrow(dim - 1, start, nface).abs();
   act = act & (torch::maximum(ul, ur) > options->consistent_temperature_umin());
 
-  for (int side : {ILT, IRT}) {
-    auto wf = faces[side].narrow(dim, start, nface);
-    auto rho = wf[IDN];
-    auto trec = tface[side][0].narrow(dim - 1, start, nface);
-    auto timp = phydro->peos->compute("W->T", {wf});
-    auto ok = act & (trec > 0) & (timp > 0) & torch::isfinite(trec) &
-              torch::isfinite(timp);
-    rho.copy_(torch::where(ok, rho * (timp / trec), rho));
-  }
+  // one EOS call for both sides: the face temperatures as reconstructed
+  auto wl = faces[ILT].narrow(dim, start, nface);
+  auto wr = faces[IRT].narrow(dim, start, nface);
+  auto timp = phydro->peos->compute("W->T", {torch::cat({wl, wr}, dim)});
+  auto tl = timp.narrow(dim - 1, 0, nface);
+  auto tr = timp.narrow(dim - 1, nface, nface);
+  auto trec_l = tface[ILT][0].narrow(dim - 1, start, nface);
+  auto trec_r = tface[IRT][0].narrow(dim - 1, start, nface);
+  // a non-finite temperature fails the positivity test, so no isfinite
+  auto rho_l = wl[IDN];
+  auto rho_r = wr[IDN];
+  rho_l.copy_(torch::where(act & (trec_l > 0) & (tl > 0), rho_l * (tl / trec_l),
+                           rho_l));
+  rho_r.copy_(torch::where(act & (trec_r > 0) & (tr > 0), rho_r * (tr / trec_r),
+                           rho_r));
 }
 
 std::shared_ptr<ReconstructImpl> ReconstructImpl::create(

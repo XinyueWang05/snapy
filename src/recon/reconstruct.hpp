@@ -7,8 +7,12 @@
 
 // torch
 #include <torch/nn/cloneable.h>
+
+// C/C++
 #include <torch/nn/module.h>
 #include <torch/nn/modules/common.h>
+
+#include <tuple>
 
 // snap
 #include <snap/snap.h>
@@ -180,6 +184,12 @@ class ReconstructImpl : public torch::nn::Cloneable<ReconstructImpl> {
   //! that ran posts a pair, so a forward with the floors off launches
   //! nothing for the census. Empty without a parent Hydro.
   std::vector<std::pair<int, torch::Tensor>> floored;
+
+ private:
+  //! cell temperature of the last state seen by consistent_faces
+  //! (storage pointer, version, numel), reused across the directions
+  std::tuple<void*, int64_t, int64_t> tcell_key_;
+  torch::Tensor tcell_;
 };
 
 TORCH_MODULE(Reconstruct);

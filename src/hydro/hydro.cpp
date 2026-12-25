@@ -57,6 +57,12 @@ void HydroImpl::reset() {
                 "[Hydro] dynamics/reconstruct consistent-temperature requires "
                 "integration/implicit-scheme 0 (explicit vertical step); the "
                 "closure with the column solve is not yet designed");
+    // the split (perturbation) faces carry p' about pressure_base1, not the
+    // total pressure the closure's temperature needs
+    TORCH_CHECK(
+        !(recon && recon->consistent_temperature() && options->perturbation()),
+        "[Hydro] dynamics/reconstruct consistent-temperature is not "
+        "available with dynamics/perturbation");
   }
 
   //// ---- (1) set up equation-of-state model ---- ////

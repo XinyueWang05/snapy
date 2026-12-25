@@ -142,6 +142,18 @@ def test_at_rest_bitwise(device):
     assert torch.equal(u_off, u_on)
 
 
+def test_refuses_perturbation():
+    cfg = yaml.safe_load(DECK)
+    cfg["dynamics"]["perturbation"] = True
+    cfg["dynamics"]["reconstruct"]["vertical"][KEY] = True
+    try:
+        make_mesh(cfg)
+    except RuntimeError as err:
+        assert "perturbation" in str(err), err
+    else:
+        raise AssertionError("key accepted with dynamics/perturbation")
+
+
 def test_refuses_column_solve():
     cfg = yaml.safe_load(DECK)
     cfg["integration"]["implicit-scheme"] = 1
@@ -164,4 +176,5 @@ if __name__ == "__main__":
     test_uniform_composition_bitwise(device)
     test_at_rest_bitwise(device)
     test_refuses_column_solve()
+    test_refuses_perturbation()
     print("OK", device)
