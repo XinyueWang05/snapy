@@ -201,6 +201,11 @@ ReconstructOptions ReconstructOptionsImpl::from_node(
   op->shock() = node["shock"].as<bool>(op->shock());
   op->interp()->type() = node["type"].as<std::string>(op->interp()->type());
   op->interp()->scale() = node["scale"].as<bool>(op->interp()->scale());
+  op->consistent_temperature() =
+      node["consistent-temperature"].as<bool>(op->consistent_temperature());
+  op->consistent_temperature_umin() =
+      node["consistent-temperature-umin"].as<double>(
+          op->consistent_temperature_umin());
   return op;
 }
 
@@ -255,6 +260,11 @@ torch::Tensor ReconstructImpl::forward(torch::Tensor w, int dim, bool floor) {
     if (nvar > ICY) group(pinterp1, ICY, nvar - ICY);
   }
 
+  // the closure acts on full primitive faces only: a caller reconstructing
+  // perturbations (floor=false) restores its references and calls it itself
+  if (floor && options->consistent_temperature() && nvar > ICY)
+    consistent_faces(w, dim, result);
+
   floored.clear();
   auto eos = phydro->options->eos();
   if (!eos->limiter() || (!floor && nvar <= ICY)) return result;
@@ -306,6 +316,59 @@ torch::Tensor ReconstructImpl::forward(torch::Tensor w, int dim, bool floor) {
     }
   }
   return result;
+}
+
+void ReconstructImpl::consistent_faces(torch::Tensor const& w, int dim,
+                                       torch::Tensor faces) {
+  int nvar = w.size(0);
+  int ny = nvar - ICY;
+  if (phydro == nullptr || ny <= 0 || !phydro->peos) return;
+  dim = c10::maybe_wrap_dim(dim, w.dim(), /*wrap_scalar=*/false);
+  int radius = pinterp1->stencils() / 2;
+  int64_t length = w.size(dim);
+  // the faces both of whose sides the kernel wrote and the solver reads:
+  // radius + 1 .. length - radius - 1 (il .. iu + 1 with nghost = radius + 1)
+  int64_t start = radius + 1;
+  int64_t nface = length - 2 * radius - 1;
+  if (nface <= 0) return;
+
+  // the cell temperature, reconstructed with the species interpolator
+  auto tcell = phydro->peos->compute("W->T", {w});
+  auto tvec = faces.sizes().vec();
+  tvec[1] = 1;
+  auto tface = torch::empty(tvec, faces.options());
+  paired_faces(*pinterp1, tcell.unsqueeze(0).to(faces.scalar_type()), dim,
+               tface, /*compact=*/false);
+
+  // where the closure acts: (a) the composition varies across the face's
+  // stencil, cells i - radius - 1 .. i + radius of face i, in any species,
+  // beyond round-off (roll wraps only into faces outside the range above);
+  // (b) the face carries transport, |u_n| > umin on either side. The error
+  // being closed is advective (heat carried with the mass flux at the wrong
+  // temperature), so a face at rest is left as reconstructed: there the
+  // gravity-balanced references keep a steep contact stable, and a
+  // consistent face density would re-open that growth (study part 3).
+  auto y = w.narrow(0, ICY, ny);
+  auto vary = torch::zeros_like(y.select(0, 0), torch::kBool);
+  for (int k = -radius - 1; k <= radius; ++k) {
+    if (k == 0) continue;
+    vary |= ((torch::roll(y, {-k}, {dim}) - y).abs() > 1e-14).any(0);
+  }
+  auto act = vary.narrow(dim - 1, start, nface);
+  int ivx = IVX + (w.dim() - 1 - dim);  // normal velocity row of `dim`
+  auto ul = faces[ILT][ivx].narrow(dim - 1, start, nface).abs();
+  auto ur = faces[IRT][ivx].narrow(dim - 1, start, nface).abs();
+  act = act & (torch::maximum(ul, ur) > options->consistent_temperature_umin());
+
+  for (int side : {ILT, IRT}) {
+    auto wf = faces[side].narrow(dim, start, nface);
+    auto rho = wf[IDN];
+    auto trec = tface[side][0].narrow(dim - 1, start, nface);
+    auto timp = phydro->peos->compute("W->T", {wf});
+    auto ok = act & (trec > 0) & (timp > 0) & torch::isfinite(trec) &
+              torch::isfinite(timp);
+    rho.copy_(torch::where(ok, rho * (timp / trec), rho));
+  }
 }
 
 std::shared_ptr<ReconstructImpl> ReconstructImpl::create(

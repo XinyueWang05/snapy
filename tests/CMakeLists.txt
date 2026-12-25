@@ -604,6 +604,8 @@ snapy_add_python_test(test_fix_vapor_reports_failure TIMEOUT 60 LABELS "python;e
 snapy_add_python_test(test_fix_vapor_stale_count TIMEOUT 60 LABELS "python;eos;positivity;redo")
 snapy_add_python_test(test_fix_vapor_counts_every_column TIMEOUT 120 LABELS "python;eos;positivity")
 snapy_add_python_test(test_implicit_advection_cfl TIMEOUT 60 LABELS "python;hydro;implicit")
+# consistent-temperature face closure at a moving composition contact (#494 study)
+snapy_add_python_test(test_consistent_temperature TIMEOUT 300 LABELS "python;hydro;recon")
 # axial angular momentum in flux form on six cubed-sphere panels (#314)
 # FaceFloor counts on the FP32 split path (V3 C5)
 snapy_add_python_test(test_fp32_face_floor_counts TIMEOUT 300
@@ -938,6 +940,9 @@ if(CUDA)
   snapy_add_python_test(test_wb_ref4_order_cuda
     SCRIPT test_wb_ref4_order.py ARGS --device cuda
     TIMEOUT 300 LABELS "python;hydro;cuda")
+  snapy_add_python_test(test_consistent_temperature_cuda
+    SCRIPT test_consistent_temperature.py ARGS --cuda
+    TIMEOUT 300 LABELS "python;hydro;recon;cuda")
   snapy_add_python_test(test_x1_centroid_rest_cuda
     SCRIPT test_x1_centroid_rest.py ARGS --device cuda
     TIMEOUT 300 LABELS "python;hydro;cuda")
@@ -978,6 +983,7 @@ if(CUDA)
     test_conversion_order_cuda_python
     test_implicit_gravity_tall_column_large_courant_cuda_python
     test_wb_ref4_order_cuda_python
+    test_consistent_temperature_cuda_python
     test_x1_centroid_rest_cuda_python
     test_radial_order_cuda_python
     test_radial_order_x1_centroid_cuda_python

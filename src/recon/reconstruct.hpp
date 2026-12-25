@@ -105,11 +105,27 @@ struct ReconstructOptionsImpl {
   //! default
   static std::shared_ptr<ReconstructOptionsImpl> from_node(
       const YAML::Node& node, std::string const& path,
-      std::vector<std::string> const& keys = {"shock", "type", "scale"});
+      std::vector<std::string> const& keys = {"shock", "type", "scale",
+                                              "consistent-temperature",
+                                              "consistent-temperature-umin"});
 
   ReconstructOptionsImpl() = default;
   //! configure options; false as in the YAML reader (V3 C10)
   ADD_ARG(bool, shock) = false;
+
+  //! Temperature-consistent face density at composition contacts (snapy#494
+  //! study, part 3). Density and the mass fractions are reconstructed
+  //! separately; where the composition varies across a face's stencil the
+  //! face density is rescaled so that the face temperature equals the
+  //! reconstruction of the cell temperature: rho_f <- rho_f T(w_f) / T_f.
+  //! Faces whose stencil has uniform composition, and faces at rest
+  //! (|u_n| <= consistent_temperature_umin on both sides), are left
+  //! bit-identical.
+  ADD_ARG(bool, consistent_temperature) = false;
+
+  //! speed (m/s) above which a face counts as carrying transport for the
+  //! consistent-temperature closure
+  ADD_ARG(double, consistent_temperature_umin) = 1.e-2;
 
   //! abstract submodules
   ADD_ARG(InterpOptions, interp) = nullptr;
@@ -148,6 +164,13 @@ class ReconstructImpl : public torch::nn::Cloneable<ReconstructImpl> {
   // caller reconstructs perturbation variables that are legitimately
   // negative and enforces positivity itself); the scalar floor is kept.
   torch::Tensor forward(torch::Tensor w, int dim, bool floor = true);
+
+  //! consistent-temperature closure (options->consistent_temperature()):
+  //! rescale the face densities of `faces` (the [wl, wr] of `w` along `dim`)
+  //! where the composition varies across the face's stencil. `w` must be the
+  //! full primitive state (references restored); no-op without species or
+  //! without a parent Hydro.
+  void consistent_faces(torch::Tensor const& w, int dim, torch::Tensor faces);
 
   //! FaceFloor's counts of the last forward (C.rst 3.7): (row, mask) pairs,
   //! row 0 density, 1 pressure, 2 species (a face counts once for any
