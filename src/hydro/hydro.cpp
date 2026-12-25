@@ -46,6 +46,19 @@ void HydroImpl::reset() {
               "dynamics/precision float32 requires ideal-moist and HLLC "
               "or LMARS with dynamics/perturbation");
 
+  // consistent-temperature closure (#494 study, part 3): shown for the
+  // explicit vertical step only; with the column solve (implicit-scheme != 0)
+  // it is not yet consistent with the solve's linearisation and gives
+  // kelvin-size errors at a slow drift with gravity, so it refuses rather
+  // than fail silently (study thread, 2026-12-25)
+  for (auto const& recon : {options->recon1(), options->recon23()}) {
+    TORCH_CHECK(!(recon && recon->consistent_temperature() &&
+                  options->icorr() && options->icorr()->scheme() != 0),
+                "[Hydro] dynamics/reconstruct consistent-temperature requires "
+                "integration/implicit-scheme 0 (explicit vertical step); the "
+                "closure with the column solve is not yet designed");
+  }
+
   //// ---- (1) set up equation-of-state model ---- ////
   peos = EquationOfStateImpl::create(options->eos(), this);
   // x1 mass-flux w (#355's gate): needs the EOS type and the grid

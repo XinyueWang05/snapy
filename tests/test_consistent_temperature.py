@@ -142,6 +142,18 @@ def test_at_rest_bitwise(device):
     assert torch.equal(u_off, u_on)
 
 
+def test_refuses_column_solve():
+    cfg = yaml.safe_load(DECK)
+    cfg["integration"]["implicit-scheme"] = 1
+    cfg["dynamics"]["reconstruct"]["vertical"][KEY] = True
+    try:
+        make_mesh(cfg)
+    except RuntimeError as err:
+        assert "implicit-scheme 0" in str(err), err
+    else:
+        raise AssertionError("key accepted with the column solve")
+
+
 if __name__ == "__main__":
     torch.set_num_threads(1)
     device = "cuda" if "--cuda" in sys.argv else os.environ.get("DEVICE", "cpu")
@@ -151,4 +163,5 @@ if __name__ == "__main__":
     test_key_off_default(device)
     test_uniform_composition_bitwise(device)
     test_at_rest_bitwise(device)
+    test_refuses_column_solve()
     print("OK", device)
