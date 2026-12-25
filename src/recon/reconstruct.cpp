@@ -1,6 +1,5 @@
 // C/C++
 #include <limits>
-#include <tuple>
 
 // torch
 #include <torch/csrc/autograd/functions/utils.h>
@@ -334,11 +333,17 @@ void ReconstructImpl::consistent_faces(torch::Tensor const& w, int dim,
   if (nface <= 0) return;
 
   // the cell temperature, computed once per state: the three directions of a
-  // stage reconstruct the same w (same storage and version)
-  auto key = std::make_tuple(w.data_ptr(), w._version(), w.numel());
-  if (!tcell_.defined() || key != tcell_key_) {
+  // stage reconstruct the same w. The module keeps a reference to that w, so
+  // its storage cannot be freed and reused while the cache is held; a state
+  // with the same data pointer is then a view of the same storage, whose
+  // version counter records any in-place change (an FP32 cast copy is a
+  // fresh allocation each stage and would otherwise be able to reuse the
+  // address with the same version)
+  if (!tcell_src_.defined() || w.data_ptr() != tcell_src_.data_ptr() ||
+      w.numel() != tcell_src_.numel() || w._version() != tcell_version_) {
     tcell_ = phydro->peos->compute("W->T", {w});
-    tcell_key_ = key;
+    tcell_src_ = w;
+    tcell_version_ = w._version();
   }
   auto tvec = faces.sizes().vec();
   tvec[1] = 1;

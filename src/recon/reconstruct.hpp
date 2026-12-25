@@ -12,8 +12,6 @@
 #include <torch/nn/module.h>
 #include <torch/nn/modules/common.h>
 
-#include <tuple>
-
 // snap
 #include <snap/snap.h>
 
@@ -186,9 +184,11 @@ class ReconstructImpl : public torch::nn::Cloneable<ReconstructImpl> {
   std::vector<std::pair<int, torch::Tensor>> floored;
 
  private:
-  //! cell temperature of the last state seen by consistent_faces
-  //! (storage pointer, version, numel), reused across the directions
-  std::tuple<void*, int64_t, int64_t> tcell_key_;
+  //! cell temperature of the last state seen by consistent_faces, reused
+  //! across the directions; the source tensor is held so that its storage
+  //! cannot be reused under the cache, and its version counter is checked
+  torch::Tensor tcell_src_;
+  int64_t tcell_version_ = -1;
   torch::Tensor tcell_;
 };
 
