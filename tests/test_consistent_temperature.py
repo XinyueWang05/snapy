@@ -154,6 +154,22 @@ def test_refuses_perturbation():
         raise AssertionError("key accepted with dynamics/perturbation")
 
 
+def test_refuses_perturbation_flux_and_fp32():
+    for key, value, word in (
+        ("perturbation-flux", True, "perturbation-flux"),
+        ("precision", "float32", "float64"),
+    ):
+        cfg = yaml.safe_load(DECK)
+        cfg["dynamics"][key] = value
+        cfg["dynamics"]["reconstruct"]["vertical"][KEY] = True
+        try:
+            make_mesh(cfg)
+        except RuntimeError as err:
+            assert word in str(err), err
+        else:
+            raise AssertionError("key accepted with dynamics/%s" % key)
+
+
 def test_refuses_column_solve():
     cfg = yaml.safe_load(DECK)
     cfg["integration"]["implicit-scheme"] = 1
@@ -177,4 +193,5 @@ if __name__ == "__main__":
     test_at_rest_bitwise(device)
     test_refuses_column_solve()
     test_refuses_perturbation()
+    test_refuses_perturbation_flux_and_fp32()
     print("OK", device)

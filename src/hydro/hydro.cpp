@@ -63,6 +63,16 @@ void HydroImpl::reset() {
         !(recon && recon->consistent_temperature() && options->perturbation()),
         "[Hydro] dynamics/reconstruct consistent-temperature is not "
         "available with dynamics/perturbation");
+    // the split flux keeps p' about pressure_base on the faces too, and the
+    // narrowed FP32 state carries no cell temperature: refuse rather than
+    // ignore the key
+    TORCH_CHECK(!(recon && recon->consistent_temperature() &&
+                  options->perturbation_flux()),
+                "[Hydro] dynamics/reconstruct consistent-temperature is not "
+                "available with dynamics/perturbation-flux");
+    TORCH_CHECK(!(recon && recon->consistent_temperature() && fp32()),
+                "[Hydro] dynamics/reconstruct consistent-temperature requires "
+                "dynamics/precision float64");
   }
 
   //// ---- (1) set up equation-of-state model ---- ////

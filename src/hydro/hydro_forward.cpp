@@ -361,6 +361,10 @@ torch::Tensor HydroImpl::forward(StepDt dt, torch::Tensor u,
 torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
                                       Variables const& other,
                                       torch::Tensor const& out) {
+  // consistent-temperature closure: no cell temperature survives from a
+  // previous stage (the state may be refilled in place)
+  precon1->clear_cache();
+  if (precon23) precon23->clear_cache();
   enum { DIM1 = 3, DIM2 = 2, DIM3 = 1 };
   auto eb = pmb->eb_geometry();
   bool sphere_eb = eb && eb->panel >= 0;
