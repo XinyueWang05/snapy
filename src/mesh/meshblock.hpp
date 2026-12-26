@@ -459,6 +459,8 @@ class MeshBlockImpl : public torch::nn::Cloneable<MeshBlockImpl> {
   //! EfStatus::FloorCell and FloorStep: the run's [accepted, rejected] worst
   //! cells per state, one attempt's sums per cell and the run's worst of them
   torch::Tensor _floor_cell_totals, _floor_steps, _floor_step_totals;
+  //! EfStatus::FloorPartial: one attempt's, and the run's [accepted, rejected]
+  torch::Tensor _floor_partial, _floor_partial_totals;
   //! int64 [2]: accepted steps, rejected attempts
   torch::Tensor _floor_attempts;
   bool _floor_referenced = false;
@@ -481,6 +483,8 @@ class MeshBlockImpl : public torch::nn::Cloneable<MeshBlockImpl> {
   //! in one cell over a step; amounts (undefined: none) adds the run's total
   std::string floor_step_text(torch::Tensor const& steps,
                               torch::Tensor const& amounts) const;
+  //! the same for the one sum over the floors of partial densities; empty: none
+  std::string floor_partial_text(torch::Tensor const& row) const;
   //! S-K4: this block's chemistry adapter (null: none registered)
   std::shared_ptr<ChemistrySource> _chemistry;
   //! K.rst 3.5: the ThermoY prepared for the interior shape (idempotent) and

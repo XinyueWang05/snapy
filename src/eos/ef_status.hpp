@@ -129,6 +129,19 @@ class EfStatus {
     kStepNoBefore,    //!< cells whose own value is no scale
     kNumStep
   };
+  //! The floors that change a partial density of a cell, whose changes also
+  //! make one sum per cell over a step (floor_partial): the dry gas's, the
+  //! conserved species' and the mass fractions' as partial densities.
+  static bool partial_density(int f) {
+    return f == kFloorDensity || f == kFloorSpecies || f == kFloorRoundoff ||
+           f == kFloorWSpecies;
+  }
+  enum FloorPartial : int {
+    kPartialChange = 0,  //!< the largest sum over those floors in one cell
+    kPartialByDensity,   //!< the largest sum / the cell's total density
+    kPartialNoDensity,   //!< cells whose total density is no scale
+    kNumPartial
+  };
   //! A cell's scale is the smallest it had before the floor in any state of
   //! the step where the floor acted. Zero, negative, NaN or infinite, it is
   //! none: the ratio is +inf and the cell is counted.
@@ -149,6 +162,7 @@ class EfStatus {
     slots_[kFloorAmounts].zero_();
     clear_cells(slots_[kFloorCells]);
     step_.clear();
+    partial_ = {};
     closed_.clear();
     auto& seen = slots_[kFloorSeen];
     auto shape = like.sizes().vec();
@@ -245,7 +259,9 @@ class EfStatus {
         if (a.value.sizes() == b.value.sizes())
           summed = summed & ~(a.change.eq(b.change) & a.value.eq(b.value) &
                               a.density.eq(b.density));
-        sum_of(f, 0, mask);  // recorded, also if nothing is left to add
+        // recorded, also if nothing is left to add
+        sum_of(f, 0, mask);
+        if (partial_density(f)) begin(partial_, mask);
       }
       floor_cells(f, row_, 0, summed, b.change, b.value, b.density);
     }
@@ -275,12 +291,15 @@ class EfStatus {
                       least_of(mask, v).amin(), least_of(mask, r).amin()})
             .to(cells.options());
     merge_cells(cells[row][f], now);
-    auto& sum = sum_of(f, part, mask);
-    TORCH_CHECK(sum.change.sizes() == mask.sizes(),
-                "[EfStatus] floor record: ", floor_name(f), " changed shape");
-    sum.change.add_(torch::where(mask, d, 0.));
-    sum.value = torch::minimum(sum.value, least_of(mask, v));
-    sum.density = torch::minimum(sum.density, least_of(mask, r));
+    auto add = [&](StepSum& sum) {
+      TORCH_CHECK(sum.change.sizes() == mask.sizes(),
+                  "[EfStatus] floor record: ", floor_name(f), " changed shape");
+      sum.change.add_(torch::where(mask, d, 0.));
+      sum.value = torch::minimum(sum.value, least_of(mask, v));
+      sum.density = torch::minimum(sum.density, least_of(mask, r));
+    };
+    add(sum_of(f, part, mask));
+    if (partial_density(f)) add(begin(partial_, mask));
   }
   //! an attempt's end: the state its closing conversion saw is the next step's
   //! input only if the attempt is accepted; a retry starts from the old one
@@ -321,17 +340,8 @@ class EfStatus {
     std::array<bool, kNumFloors> begun{};
     for (auto const& [key, sum] : step_) {
       int f = key[0];
-      auto held = sum.value < inf;
-      auto ratio = [&](torch::Tensor const& scale) {
-        auto known = torch::isfinite(scale) & (scale > 0.);
-        auto x =
-            (sum.change / scale).clamp_min(std::numeric_limits<double>::min());
-        x = torch::where(known & torch::isfinite(x), x, inf);
-        return std::pair{torch::where(held, x, 0.).amax(),
-                         (held & ~known).sum().to(torch::kFloat64)};
-      };
-      auto [by_density, no_density] = ratio(sum.density);
-      auto [by_value, no_value] = ratio(sum.value);
+      auto [by_density, no_density] = ratio(sum, sum.density);
+      auto [by_value, no_value] = ratio(sum, sum.value);
       if (floor_kind(f) == kByEnergy)
         by_density = torch::where(sum.change.amax() > 0., nan, by_density);
       auto now = torch::stack({sum.change.amax(), by_density, by_value,
@@ -353,6 +363,24 @@ class EfStatus {
           acted[kFloorRoundoff], out[kFloorSpecies], out[kFloorRoundoff]));
       out[kFloorSpecies].masked_fill_(~acted[kFloorSpecies], 0.);
     }
+    return out;
+  }
+  //! The step's one sum per cell over the floors of partial_density, as
+  //! [kNumPartial]. The largest sum of each floor alone is in floor_steps, and
+  //! those may be in different cells. Not recorded: as there.
+  torch::Tensor floor_partial() const {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    auto out = torch::zeros({kNumPartial}, slots_[kFloorSizes].options());
+    if (partial_.change.defined()) {
+      auto [by_density, no_density] = ratio(partial_, partial_.density);
+      out.copy_(torch::stack({partial_.change.amax(), by_density, no_density}));
+      return out;
+    }
+    auto acted = slots_[kFloorCounts].ne(0).any(0);
+    auto any = acted[kFloorDensity] | acted[kFloorSpecies] |
+               acted[kFloorRoundoff] | acted[kFloorWSpecies];
+    out.narrow(0, 0, kPartialNoDensity).masked_fill_(any, inf);
+    out.narrow(0, kPartialNoDensity, 1).masked_fill_(any, -1.);
     return out;
   }
   //! The largest change / scale over mask, and the sum of change * weight over
@@ -441,16 +469,29 @@ class EfStatus {
   struct StepSum {
     torch::Tensor change, value, density;
   };
+  //! zero, if it is not begun yet in this step
+  static StepSum& begin(StepSum& sum, torch::Tensor const& mask) {
+    if (sum.change.defined()) return sum;
+    auto zero = torch::zeros(mask.sizes(), torch::kFloat64);
+    auto none = torch::full_like(zero, std::numeric_limits<double>::infinity());
+    sum = {zero, none, none.clone()};
+    return sum;
+  }
+  //! the largest sum / scale where a floor acted, and how many have no scale
+  static std::pair<torch::Tensor, torch::Tensor> ratio(
+      StepSum const& sum, torch::Tensor const& scale) {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    auto held = sum.value < inf;
+    auto known = torch::isfinite(scale) & (scale > 0.);
+    auto x = (sum.change / scale).clamp_min(std::numeric_limits<double>::min());
+    x = torch::where(known & torch::isfinite(x), x, inf);
+    return {torch::where(held, x, 0.).amax(),
+            (held & ~known).sum().to(torch::kFloat64)};
+  }
   std::map<std::array<int, 2>, StepSum> step_;  // {floor, part}
+  StepSum partial_;  // of the floors of partial_density together
   StepSum& sum_of(int f, int part, torch::Tensor const& mask) {
-    auto [it, fresh] = step_.try_emplace({step_floor(f), part});
-    if (fresh) {
-      auto zero = torch::zeros(mask.sizes(), torch::kFloat64);
-      auto none =
-          torch::full_like(zero, std::numeric_limits<double>::infinity());
-      it->second = {zero, none, none.clone()};
-    }
-    return it->second;
+    return begin(step_[{step_floor(f), part}], mask);
   }
   // what the floors found in the last state: of this attempt, and of the last
   // accepted step. Every cell is held; those above their floor never match a

@@ -79,6 +79,8 @@ def case(scheme, steps, sediment=True):
                 "floor_cell_totals",
                 "floor_steps",
                 "floor_step_totals",
+                "floor_partial",
+                "floor_partial_totals",
             }
             unexpected = [
                 n

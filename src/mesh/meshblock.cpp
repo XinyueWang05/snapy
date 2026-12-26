@@ -278,6 +278,11 @@ void MeshBlockImpl::reset() {
       "floor_step_totals",
       torch::zeros({2, EfStatus::kNumFloors, EfStatus::kNumStep},
                    torch::kFloat64));
+  _floor_partial = register_buffer(
+      "floor_partial", torch::zeros({EfStatus::kNumPartial}, torch::kFloat64));
+  _floor_partial_totals = register_buffer(
+      "floor_partial_totals",
+      torch::zeros({2, EfStatus::kNumPartial}, torch::kFloat64));
   _floor_attempts =
       register_buffer("floor_attempts", torch::zeros({2}, torch::kInt64));
   _floor_referenced = false;

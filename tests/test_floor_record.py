@@ -9,6 +9,9 @@ changed in the state each Runge-Kutta stage left, per step and over the run.
                                          cell's value and total density before
                                          the floor, and the smallest of both
   floor_steps, floor_step_totals         one cell's changes added over a step
+  floor_partial, floor_partial_totals    one cell's changes added over a step
+                                         and over density, species,
+                                         species_roundoff and w_species
   floor_reference [3]                    the block's mass, |energy| and pressure
                                          x volume at the start
   floor_attempts [2]                     accepted steps, rejected attempts
@@ -557,6 +560,64 @@ def test_two_species_of_one_cell_make_one_sum():
         np.testing.assert_allclose(cells(mesh)[2, f, CHANGE], 3 * depth, rtol=1e-12)
         np.testing.assert_allclose(steps(mesh)[f, [CHANGE, BY_DENSITY]], [3 * depth, 3 * depth / seen[0]], rtol=1e-12)
         np.testing.assert_allclose(amounts(mesh, True)[0, 2, f], 3 * depth * VOLUME, rtol=1e-12)
+
+
+def test_partial_densities_of_one_cell_make_one_sum():
+    """The dry-gas floor and a species repair, in one cell or in two, in one
+    state or in two stages: the columns' own largest sums are the same in all
+    four, the sum over the names in one cell is not."""
+    dry, wet, floor = 3.0e-3, 2.0e-3, 1.0e-10
+    off_redo = {"integration__redo": False, "dynamics__equation-of-state__density-floor": floor}
+    for key in ("off", "donor"):
+        for other in (C, C + 4):
+            for stage in (1, 3):
+                mesh, rho = make(key, **off_redo), {}
+
+                def wets(u):
+                    u[6, other] = -wet
+                    rho["wet"] = float(u[[0, 5, 6], other].sum())
+
+                def drys(u):
+                    u[0, C] = -dry
+                    if stage == 3:
+                        wets(u)
+                    rho["dry"] = float(u[[0, 5, 6], C].sum())
+
+                edited(mesh, start(mesh), 1.0e-6, {stage: wets, 3: drys})
+                got = steps(mesh)[[COL["density"], COL["species"]], CHANGE]
+                np.testing.assert_allclose(got, [dry + floor, wet], rtol=1e-9)
+                largest, ratio, no_scale = buffer(mesh, "floor_partial").tolist()
+                if other == C:
+                    np.testing.assert_allclose(largest, dry + floor + wet, rtol=1e-9)
+                    np.testing.assert_allclose(ratio, largest / min(rho.values()), rtol=1e-9)
+                else:
+                    np.testing.assert_allclose(largest, dry + floor, rtol=1e-9)
+                    np.testing.assert_allclose(ratio, max(dry / rho["dry"], wet / rho["wet"]), rtol=1e-6)
+                assert no_scale == 0
+                run = buffer(mesh, "floor_partial_totals").numpy()
+                np.testing.assert_array_equal(run, [[largest, ratio, 0], [0, 0, 0]])
+
+
+def test_the_partial_sum_keeps_attempts_apart():
+    """The run holds the largest of the accepted steps and of the rejected
+    attempts; the log shows it; no floor of a partial density gives zero."""
+    mesh = make("donor")
+    state = start(mesh)
+    assert edited(mesh, state, 0.1, {}) == 0
+    assert not buffer(mesh, "floor_partial").any() and not buffer(mesh, "floor_partial_totals").any()
+    lines = []
+    for depth in (1.0e-3, 2.0e-17, 1.0e-17):  # rejected, accepted, accepted
+
+        def edit(u):
+            u[5, C] = -depth
+
+        lines += floor_lines(printed(lambda: edited(mesh, state, 0.1, {2: edit})))
+    run = buffer(mesh, "floor_partial_totals").numpy()
+    np.testing.assert_allclose(run[:, 0], [2.0e-17, 1.0e-3], rtol=1e-12)
+    assert 0 < run[0, 1] < EXEMPT < run[1, 1] and not run[:, 2].any(), run
+    assert len(lines) == 3 and all("and w_species together" in t for t in lines), lines
+    (end,) = [t for t in printed(lambda: mesh.finalize(state, 0.3)).splitlines() if "floor record of the run" in t]
+    assert end.count("and w_species together") == 2, end
 
 
 def test_the_state_between_two_steps_counts_once():

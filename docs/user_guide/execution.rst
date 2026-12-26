@@ -256,7 +256,17 @@ and the own value, is no scale. The scale is the smallest the cell had where the
 floor acted. Zero, negative, NaN or infinite, it is none: the ratio is infinite
 and the cell is counted, whatever the size. Columns 3 and 4 share one sum. An
 energy or a pressure has no ratio to a density (NaN). On other devices the sums
-are not recorded: infinite, with ``-1`` cells. ``floor_attempts`` holds the number
+are not recorded: infinite, with ``-1`` cells.
+
+``floor_partial`` ``[3]`` and ``floor_partial_totals`` ``[2, 3]`` add the changes of
+all floored partial densities of one cell, columns 1, 3, 4 and 7, over the states
+of a step: the largest sum in one cell; the largest sum over the smallest total
+density the cell had where one of them acted; and in how many cells that density
+is no scale. The largest sums of the single columns may lie in different cells,
+so they do not give it. The clamps and the forcing (8, 9, 13) are not in it. Over
+the run, the sum of columns 1, 3, 4 and 7 of ``floor_amount_totals`` is their mass.
+
+``floor_attempts`` holds the number
 of accepted steps and rejected attempts, and ``floor_reference`` also the sum of
 pressure times volume. All of them start again at a restart, and each block has
 its own: for a domain, add the sums, the references and the counts of cells over

@@ -167,6 +167,22 @@ std::string MeshBlockImpl::floor_step_text(torch::Tensor const& steps,
   return os.str();
 }
 
+std::string MeshBlockImpl::floor_partial_text(torch::Tensor const& row) const {
+  auto x = row.to(torch::kCPU, torch::kFloat64);
+  auto p = x.accessor<double, 1>();
+  if (p[EfStatus::kPartialChange] == 0.) return "";
+  std::ostringstream os;
+  os << std::scientific << std::setprecision(3)
+     << "; density, species, species_roundoff and w_species together ";
+  if (p[EfStatus::kPartialNoDensity] < 0.) return os.str() + "not recorded";
+  os << p[EfStatus::kPartialChange]
+     << " kg/m3 = " << p[EfStatus::kPartialByDensity] << " of the density";
+  if (p[EfStatus::kPartialNoDensity] > 0.)
+    os << ", density no scale in "
+       << static_cast<int64_t>(p[EfStatus::kPartialNoDensity]);
+  return os.str();
+}
+
 void MeshBlockImpl::close_floor_record(int causes) {
   auto const& counts = pefs->slot(EfStatus::kFloorCounts);
   auto const& sizes = pefs->slot(EfStatus::kFloorSizes);
@@ -180,12 +196,17 @@ void MeshBlockImpl::close_floor_record(int causes) {
   EfStatus::merge_cells(_floor_cell_totals[kept], cells);
   _floor_steps.copy_(pefs->floor_steps());
   // a count of -1, not recorded, stays: it is below every other
-  auto run = _floor_step_totals[kept];
-  auto lost = _floor_steps.lt(0.) | run.lt(0.);
-  auto joined = torch::maximum(run, _floor_steps);
-  joined.narrow(1, EfStatus::kStepNoDensity, 2)
-      .copy_((run + _floor_steps).narrow(1, EfStatus::kStepNoDensity, 2));
-  run.copy_(torch::where(lost, -1., joined));
+  // the counts, from column `first` on, add up; the rest keeps its largest
+  auto join = [](torch::Tensor run, torch::Tensor const& step, int first) {
+    auto lost = step.lt(0.) | run.lt(0.);
+    auto joined = torch::maximum(run, step);
+    joined.slice(-1, first).copy_((run + step).slice(-1, first));
+    run.copy_(torch::where(lost, -1., joined));
+  };
+  join(_floor_step_totals[kept], _floor_steps, EfStatus::kStepNoDensity);
+  _floor_partial.copy_(pefs->floor_partial());
+  join(_floor_partial_totals[kept], _floor_partial,
+       EfStatus::kPartialNoDensity);
   _floor_attempts[kept].add_(1);
   pefs->end_floor_step(!causes);
   // without decide_retry's read only a host tensor is looked at, so that the
@@ -202,7 +223,8 @@ void MeshBlockImpl::close_floor_record(int causes) {
             << (causes ? " rejected" : " accepted")
             << ", cells changed by floors: " << text
             << "; largest sum in one cell over the step: "
-            << (steps.empty() ? "none new" : steps) << std::endl;
+            << (steps.empty() ? "none new" : steps)
+            << floor_partial_text(_floor_partial) << std::endl;
 }
 
 void MeshBlockImpl::report_floor_totals() const {
@@ -221,7 +243,8 @@ void MeshBlockImpl::report_floor_totals() const {
     std::cout << "; largest sum in one cell over "
               << (kept ? "a rejected attempt: " : "an accepted step: ")
               << floor_step_text(_floor_step_totals[kept],
-                                 _floor_amount_totals[kept]);
+                                 _floor_amount_totals[kept])
+              << floor_partial_text(_floor_partial_totals[kept]);
   }
   auto taken = _floor_attempts.to(torch::kCPU, torch::kInt64);
   auto ref = _floor_reference.to(torch::kCPU, torch::kFloat64);
