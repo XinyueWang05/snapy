@@ -615,6 +615,8 @@ snapy_add_python_test(test_vic_net_flux_solve TIMEOUT 300 LABELS "python;hydro;i
 snapy_add_python_test(test_fp32_face_floor_counts TIMEOUT 300
                       LABELS "python;hydro;fp32-foundations")
 snapy_add_python_test(test_face_event_counts TIMEOUT 300 LABELS "python;hydro")
+# the cells each floor changed, per stage and over the run (#454 study)
+snapy_add_python_test(test_floor_record TIMEOUT 300 LABELS "python;hydro")
 snapy_add_python_test(test_axial_momentum_flux_form TIMEOUT 1200
                       LABELS "python;cubed-sphere;hydro;conservation")
 snapy_add_python_test(test_implicit_gravity_tall_column TIMEOUT 120 LABELS "python;hydro;implicit;gravity")

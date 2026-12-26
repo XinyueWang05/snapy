@@ -60,6 +60,7 @@ int MeshBlockImpl::finish_run(std::vector<MeshBlockImpl *> const &blocks,
                               double time) {
   auto root = blocks.front();
   int status = 0;
+  for (auto block : blocks) block->report_floor_totals();
   auto sig = SignalHandler::GetInstance();
   if (sig->GetSignalFlag(SIGTERM) != 0) {
     SINFO() << std::endl << "Terminating on Terminate signal" << std::endl;

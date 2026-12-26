@@ -208,6 +208,8 @@ void MeshBlockImpl::stage_advance(Variables& vars, StepDt dt, int stage) {
       phydro->picorr->reset_status();
     }
     phydro->peos->reset_limiter_marks(hydro_u);
+    pefs->reset_floors(hydro_u[IDN].index(
+        part({0, 0, 0}, PartOptions().exterior(false).ndim(3))));
     // K2 (K.rst 3.2): the device counter is zeroed in place, no host read;
     // a failure counted before the step is not its own
     if (auto pthermo = thermo()) pthermo->reset_failures();
@@ -331,6 +333,14 @@ void MeshBlockImpl::stage_forcing(Variables& vars, StepDt dt, int stage) {
   if (clip_species) {
     auto du = fut_hydro_du.narrow(0, ICY, nspec);
     auto floor = torch::minimum(species_base, -phydro->species_total(hydro_u));
+    {
+      EfStatus::FloorRow row(*pefs, stage + 1);
+      if (pefs->floors_armed())
+        pefs->floored(EfStatus::kFloorForcing,
+                      (du < floor)
+                          .index(part({0, 0, 0}, PartOptions().exterior(false)))
+                          .any(0));
+    }
     // only the binding cells are rewritten (signed zeros stay as they are)
     du.copy_(torch::where(du < floor, floor, du));
   }
@@ -400,6 +410,22 @@ bool MeshBlockImpl::water_pair_rows_() {
     }
   }
   return pair_rows_cache_ == 1;
+}
+
+// The monitor's face_floor.* counters run over the step's stages, and a
+// rejected step zeroes them: this stage's part goes into its row.
+void MeshBlockImpl::record_face_floors(int row) {
+  if (!phydro->options->face_event_counts()) return;
+  auto& counts = pefs->slot(EfStatus::kFloorCounts);
+  if (!counts.defined()) return;
+  auto const& mon = phydro->flux_register().monitor();
+  std::pair<int, char const*> const faces[] = {
+      {EfStatus::kFloorFaceDensity, "face_floor.rho"},
+      {EfStatus::kFloorFacePressure, "face_floor.p"},
+      {EfStatus::kFloorFaceSpecies, "face_floor.species"}};
+  for (auto const& [f, name] : faces)
+    counts[row][f].copy_(mon.counters[mon.counter_index(name)] -
+                         counts.select(1, f).narrow(0, 0, row).sum());
 }
 
 void MeshBlockImpl::stage_combine(Variables& vars, StepDt dt, int stage) {
@@ -492,6 +518,11 @@ void MeshBlockImpl::stage_combine(Variables& vars, StepDt dt, int stage) {
   // The RK combination and external sources never evolve covered storage.
   auto covered = _eb ? _eb->flags.eq(2) : torch::Tensor();
   if (_eb) hydro_u.copy_(torch::where(covered, _state.u0(), hydro_u));
+  // the new state's own row of the floor record; the advance has filled the
+  // clamp, forcing and face columns of this row
+  pefs->next_floor_state();
+  record_face_floors(stage + 1);
+  EfStatus::FloorRow floor_row(*pefs, stage + 1);
   // skipped dry and scalar-free before the last stage: next U->W applies it
   if (hydro_u.size(0) > ICY || pscalar->nvar() > 0 ||
       stage + 1 == static_cast<int>(pintg->stages.size()))
@@ -512,7 +543,10 @@ void MeshBlockImpl::stage_saturation(Variables& vars, StepDt dt, int stage) {
   // -------- (6) saturation adjustment --------
   if (stage == pintg->stages.size() - 1 && phydro->options->eos()->thermo() &&
       phydro->options->eos()->thermo()->reactions().size() > 0) {
-    phydro->peos->apply_conserved_limiter_(hydro_u, /*whole_column=*/true);
+    {
+      EfStatus::FloorRow floor_row(*pefs, stage + 1);
+      phydro->peos->apply_conserved_limiter_(hydro_u, /*whole_column=*/true);
+    }
 
     int ny = hydro_u.size(0) - ICY;  // number of species
 

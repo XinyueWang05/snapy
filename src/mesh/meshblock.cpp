@@ -238,6 +238,16 @@ void MeshBlockImpl::reset() {
   _state.reset(policy, phydro->peos->nvar(), pscalar->nvar(), nc3, nc2, nc1);
   register_buffer("u0", _state.u0());
   register_buffer("s0", _state.s0());
+  // the floor record (EfStatus::Floor): this attempt's, and the run's
+  // [accepted, rejected] sums
+  int64_t nstate = 1 + static_cast<int64_t>(pintg->stages.size());
+  register_buffer(
+      "floor_counts",
+      pefs->bind(EfStatus::kFloorCounts,
+                 torch::zeros({nstate, EfStatus::kNumFloors}, torch::kInt64)));
+  _floor_totals = register_buffer(
+      "floor_totals",
+      torch::zeros({2, nstate, EfStatus::kNumFloors}, torch::kInt64));
   for (auto &output_type : output_types) output_type->bind(this);
   // V3 S4: the monitor's per-stage amount slots, sized for the integrator
   // before the executor's save list is taken

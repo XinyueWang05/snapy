@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <vector>
 
 // snap
@@ -47,6 +48,9 @@ static void refresh_accepted_primitives(HydroImpl &hydro, Variables const &vars,
   // The EOS may limit its input in place. The accepted conserved state is
   // also the RK input for the next step. Covered cells see the neutral state.
   DeferVaporCheck defer(hydro.peos.get());
+  auto& status = hydro.peos->ef_status();
+  EfStatus::FloorRow last(status,
+                          status.slot(EfStatus::kFloorCounts).size(0) - 1);
   auto const &hydro_u = vars.at("hydro_u");
   auto checked = eb ? torch::where(eb->flags.eq(2),
                                    neutral_u.to(hydro_u.options()), hydro_u)
@@ -54,7 +58,64 @@ static void refresh_accepted_primitives(HydroImpl &hydro, Variables const &vars,
   hydro.peos->forward(checked, vars.at("hydro_w"));
 }
 
+// "stage 1 w_pressure=3, stage 3 density=1"; the input state is "input"
+static std::string floor_text(torch::Tensor const& counts) {
+  std::ostringstream os;
+  // Module::to(dtype) converts the int64 buffers too
+  auto c = counts.to(torch::kCPU, torch::kInt64);
+  auto a = c.accessor<int64_t, 2>();
+  for (int64_t row = 0; row < c.size(0); ++row) {
+    bool first = true;
+    for (int f = 0; f < EfStatus::kNumFloors; ++f) {
+      if (a[row][f] == 0) continue;
+      if (first) {
+        os << (os.tellp() > 0 ? ", " : "");
+        if (row == 0)
+          os << "input";
+        else
+          os << "stage " << row;
+      }
+      first = false;
+      os << " " << EfStatus::floor_name(f) << "=" << a[row][f];
+    }
+  }
+  return os.str();
+}
+
+void MeshBlockImpl::close_floor_record(int causes) {
+  auto const& counts = pefs->slot(EfStatus::kFloorCounts);
+  _floor_totals[causes ? 1 : 0].add_(counts);
+  // without decide_retry's read only a host tensor is looked at, so that the
+  // log adds no device synchronization; the totals hold the counts anyway
+  bool any =
+      _floored ? *_floored : counts.is_cpu() && counts.ne(0).any().item<bool>();
+  _floored.reset();
+  if (!any) return;
+  auto text = floor_text(counts);
+  if (text.empty()) return;  // another local block's
+  std::cout << "[MeshBlock] rank=" << get_rank() << " cycle=" << cycle
+            << " attempt=" << pintg->current_redo + 1
+            << (causes ? " rejected" : " accepted")
+            << ", cells changed by floors: " << text << std::endl;
+}
+
+void MeshBlockImpl::report_floor_totals() const {
+  if (!_floor_totals.defined()) return;
+  auto accepted = floor_text(_floor_totals[0]);
+  auto rejected = floor_text(_floor_totals[1]);
+  std::cout << "[MeshBlock] rank=" << get_rank()
+            << " floor record of the run, cells: accepted steps: "
+            << (accepted.empty() ? "none" : accepted) << "; rejected attempts: "
+            << (rejected.empty() ? "none" : rejected);
+  if (!phydro->options->eos()->limiter())
+    std::cout << " (limiter off: no floor acts)";
+  else if (!phydro->options->face_event_counts())
+    std::cout << " (face floors not counted: dynamics/face-event-counts off)";
+  std::cout << std::endl;
+}
+
 int MeshBlockImpl::apply_redo(Variables &vars, int causes) {
+  close_floor_record(causes);
   // V3 I-5: the VIC's failed columns (cause bit 5), logged on a redo only
   if ((causes & 32) && phydro->picorr)
     phydro->picorr->report_failure(std::cerr);
@@ -199,12 +260,13 @@ torch::Tensor MeshBlockImpl::local_redo_flag_tensor(Variables const &vars) {
   return out;
 }
 
-std::array<bool, 6> MeshBlockImpl::read_redo_flags(torch::Tensor const &flags) {
+std::array<bool, 6> MeshBlockImpl::read_redo_flags(torch::Tensor const& flags,
+                                                   bool* floored) {
   auto c = flags.cpu();  // the one device-to-host read, in its own dtype
-  std::array<double, 8> a{};
+  std::array<double, 9> a{};
   AT_DISPATCH_FLOATING_TYPES(c.scalar_type(), "read_redo_flags", [&] {
     auto acc = c.accessor<scalar_t, 1>();
-    for (int64_t i = 0; i < c.size(0) && i < 8; ++i) a[i] = acc[i];
+    for (int64_t i = 0; i < c.size(0) && i < 9; ++i) a[i] = acc[i];
   });
   std::array<bool, 6> out{};
   for (size_t i = 0; i < 6; ++i) out[i] = a[i] > 0.;
@@ -216,6 +278,9 @@ std::array<bool, 6> MeshBlockImpl::read_redo_flags(torch::Tensor const &flags) {
     out[2] = true;
   }
   if (c.size(0) > 7 && a[7] > 0.) out[2] = true;
+  // 9th, from decide_retry: the floor record is not empty; for the log only,
+  // never a cause
+  if (floored) *floored = *floored || (c.size(0) > 8 && a[8] > 0.);
   return out;
 }
 
@@ -228,20 +293,27 @@ int MeshBlockImpl::decide_retry(std::vector<MeshBlockImpl *> const &blocks,
   // A hit in any local block rolls back every block on every process: one
   // device-to-host read for all local blocks on a common device
   std::vector<torch::Tensor> local;
-  for (size_t i = 0; i < blocks.size(); ++i)
-    local.push_back(blocks[i]->local_redo_flag_tensor(*vars[i]));
+  // each block's flags, and in the same host read whether its floor record
+  // holds anything
+  for (size_t i = 0; i < blocks.size(); ++i) {
+    auto flags = blocks[i]->local_redo_flag_tensor(*vars[i]);
+    auto acted = blocks[i]->pefs->slot(EfStatus::kFloorCounts).ne(0).any();
+    local.push_back(torch::cat({flags, acted.to(flags.options()).view({1})}));
+  }
   bool same_device = true;
   for (auto const &t : local)
     same_device = same_device && t.device() == local.front().device();
   std::array<bool, 6> flags{};
+  bool floored = false;
   if (same_device) {
-    flags = read_redo_flags(torch::stack(local).amax(0));
+    flags = read_redo_flags(torch::stack(local).amax(0), &floored);
   } else {
     for (auto const &t : local) {
-      auto f = read_redo_flags(t);
+      auto f = read_redo_flags(t, &floored);
       for (size_t j = 0; j < flags.size(); ++j) flags[j] = flags[j] || f[j];
     }
   }
+  for (auto* b : blocks) b->_floored = floored;
   // the tracer entries (#489): max over the local blocks' _tracer_stats, read
   // on the host through an accessor in their own dtype (no cross-dtype op)
   std::vector<double> stats;

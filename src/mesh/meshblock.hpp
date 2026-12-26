@@ -4,6 +4,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -383,7 +384,9 @@ class MeshBlockImpl : public torch::nn::Cloneable<MeshBlockImpl> {
   torch::Tensor local_redo_flag_tensor(Variables const& vars);
   //! one device-to-host read of a local_redo_flag_tensor (or their max):
   //! slots 0-5 are causes 0-5, slots 6-7 cause 2
-  static std::array<bool, 6> read_redo_flags(torch::Tensor const& flags);
+  //! *floored: whether the floor record holds anything (no retry cause).
+  static std::array<bool, 6> read_redo_flags(torch::Tensor const& flags,
+                                             bool* floored = nullptr);
   //! the one retry decision for a bare block or a Mesh's blocks: their flag
   //! tensors stacked, amax, one host read, one MAX allreduce; the causes bits
   static int decide_retry(std::vector<MeshBlockImpl*> const& blocks,
@@ -444,6 +447,18 @@ class MeshBlockImpl : public torch::nn::Cloneable<MeshBlockImpl> {
   //! kept in the tracers' own dtype so no cross-dtype op enters an FP32
   //! perturbation step (test_perturbation_no_cast)
   torch::Tensor _tracer_stats;
+  //! the run's floor record, int64 [2, 1 + stages, EfStatus::kNumFloors]:
+  //! [0] accepted attempts, [1] rejected ones
+  torch::Tensor _floor_totals;
+  //! whether this attempt's record holds anything, from decide_retry's one
+  //! host read; unset when that did not run (redo off)
+  std::optional<bool> _floored;
+  //! the stage's face_floor.* counts into row `row` of the record
+  void record_face_floors(int row);
+  //! add this attempt's record to the run's, and log it if it is not empty
+  void close_floor_record(int causes);
+  //! the run's record, one line per block, stated also when it is empty
+  void report_floor_totals() const;
   //! S-K4: this block's chemistry adapter (null: none registered)
   std::shared_ptr<ChemistrySource> _chemistry;
   //! K.rst 3.5: the ThermoY prepared for the interior shape (idempotent) and

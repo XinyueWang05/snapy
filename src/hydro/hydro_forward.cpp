@@ -400,7 +400,11 @@ torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
   //// ------------ (1) Calculate Primitives ------------ ////
   auto const& w = other.at("hydro_w");
 
-  peos->forward(u, w);
+  {
+    // the state this stage starts from is the one the last stage left
+    EfStatus::FloorRow row(*pmb->pefs, rk_stage);
+    peos->forward(u, w);
+  }
   // conversion-order 4: x1 ghosts at a reflecting wall from the owned cells
   // (wall4_rows, constraint c); a rho or p ghost whose total (ref + a) is
   // not positive keeps the mirror and counts as a conversion trip

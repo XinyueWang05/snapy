@@ -786,6 +786,13 @@ torch::Tensor ImplicitHydroImpl::forward_stage(
       torch::maximum(_dry_clamp_step, _mass_corr[IPR].max().detach());
   _clamp_residual.copy_(clamp_next);
   _dry_clamp_step.copy_(dry_next);
+  {
+    EfStatus::FloorRow row(*phydro->pmb->pefs, phydro->rk_stage + 1);
+    phydro->pmb->pefs->floored(
+        EfStatus::kFloorDryClamp,
+        _mass_corr[IPR].index(phydro->pmb->part(
+            {0, 0, 0}, PartOptions().exterior(false).ndim(3))) > 0.);
+  }
   // the step's status: the FP32 (or only) stage's bits; the FP64 stage marks
   // its columns retried and, if they failed again, FP64-failed
   if (retry.defined()) {

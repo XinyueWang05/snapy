@@ -183,6 +183,41 @@ subtracts the reference before rounding the face pressure to FP32, so the
 Riemann solver can resolve a smaller difference. Both treatments compute
 the gravity-enabled x1 hydrostatic reference in FP64 on CPU and CUDA.
 
+Floor record
+------------
+
+Each block counts how many interior cells every floor or clamp changed in the
+state each Runge-Kutta stage left. The counts are never read back into the
+state, the retry decision or the time step. They matter because a pressure
+floor that acts after stage 1 or 2, and is gone at the end of the step, raises
+no retry.
+
+``dict(block.named_buffers())`` holds two integer tables. ``floor_counts``
+``[1 + stages, 13]`` is the last attempt's: row 0 is the step's input state, row
+``s`` the state stage ``s`` left. ``floor_totals`` ``[2, 1 + stages, 13]`` sums
+the run's accepted steps ``[0]`` and rejected attempts ``[1]``. The columns:
+
+- 0 ``nan``: a NaN set to zero;
+- 1 ``density``: the conserved first row (the dry gas) at ``density-floor``;
+- 2 ``temperature``: the energy raised to ``temperature-floor``;
+- 3 ``species``, 4 ``species_roundoff``: a negative species repaired, above
+  round-off and within it. The cells that gave the mass are not counted;
+- 5 ``w_density``, 6 ``w_pressure``, 7 ``w_species``: the primitive density,
+  pressure and mass fractions at their floors;
+- 8 ``forcing``: a user forcing's species increment cut;
+- 9 ``dry_clamp``: the dry-gas clamp of the vertical implicit correction;
+- 10 to 12 ``face_density``, ``face_pressure``, ``face_species``: reconstructed
+  faces, not cells, in all directions. Zero unless ``dynamics.face-event-counts``
+  is ``true``.
+
+A cell counts once per state and column. An attempt with a count prints one line
+that says ``accepted`` or ``rejected``; an attempt without one prints nothing.
+``finalize`` prints the run's sums, ``none`` included. On CUDA with
+``integration.redo: false`` only the tables are kept, so that the log adds no
+device synchronization. Floors applied by ``initialize`` are not counted, and
+with ``integration.redo: false`` and ``refresh_primitives=False`` a primitive
+floor on a step's last state shows in row 0 of the next step.
+
 Benchmark
 ---------
 

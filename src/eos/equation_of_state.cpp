@@ -337,13 +337,15 @@ void EquationOfStateImpl::apply_conserved_limiter_(torch::Tensor const& cons,
   auto& status = ef_status();
   bool mark = status.marks_armed();
   auto nan = torch::isnan(cons);
+  bool rec = status.floors_armed();
   if (mark) status.mark(1, nan.index(interior).any());
+  if (rec) status.floored(EfStatus::kFloorNan, nan.index(interior).any(0));
   cons.masked_fill_(nan, 0.);
   auto dens_energy = [&] {  // density only where the EOS has no energy row
     auto u = cons.index(interior);
     return nvar() > IPR ? torch::stack({u[IDN], u[IPR]}) : u[IDN].clone();
   };
-  auto before = mark ? dens_energy() : torch::Tensor();
+  auto before = mark || rec ? dens_energy() : torch::Tensor();
   floor_row_(cons[IDN], options->density_floor(),
              anom ? ref[0] : torch::Tensor(), float_anomaly);
 
@@ -383,14 +385,22 @@ void EquationOfStateImpl::apply_conserved_limiter_(torch::Tensor const& cons,
     // the repairs reuse the clone: its rows before ICY back to cons (exact)
     if (dep) tot.narrow(0, 0, ICY).copy_(cons.narrow(0, 0, ICY));
   }
-  if (mark) status.mark(0, dens_energy().ne(before).any());
+  if (before.defined()) {
+    auto raised = dens_energy().ne(before);
+    if (mark) status.mark(0, raised.any());
+    if (rec) {
+      bool energy = nvar() > IPR;
+      status.floored(EfStatus::kFloorDensity, energy ? raised[0] : raised);
+      if (energy) status.floored(EfStatus::kFloorTemperature, raised[1]);
+    }
+  }
 
   if (options->thermo() && ny > 0) {
     // the repairs run on totals: the rows themselves, or an FP64 copy
     auto cs = dep ? (tot.defined() ? tot : with_species()) : cons;
     auto old = dep ? cs.narrow(0, ICY, ny).clone() : torch::Tensor();
     auto species = [&] { return cs.index(interior).narrow(0, ICY, ny); };
-    auto species_before = mark ? species().clone() : torch::Tensor();
+    auto species_before = mark || rec ? species().clone() : torch::Tensor();
 
     // A negative condensate value means the tracer flux over-drained the cell;
     // the mass is in a neighbour, not missing. Zeroing it (`clamp_min_(0.)`)
@@ -489,11 +499,18 @@ void EquationOfStateImpl::apply_conserved_limiter_(torch::Tensor const& cons,
     // donors: a deficit below kSpeciesRepairMarkUlp of the cell's total gas
     // density is repaired without a redo; kinetics leaves ~1e-304 in a
     // cloud-free cell that no smaller dt removes (#256)
-    if (mark) {
+    if (mark || rec) {
       auto rho =
           dry_total(cs).unsqueeze(0).index(interior)[0] + species_before.sum(0);
       auto tol = species_repair_mark(cons.scalar_type()) * rho.abs();
-      status.mark(0, (species_before < -tol).any());
+      auto deficit = species_before < -tol;
+      if (mark) status.mark(0, deficit.any());
+      if (rec) {
+        auto cell = deficit.any(0);
+        status.floored(EfStatus::kFloorSpecies, cell);
+        status.floored(EfStatus::kFloorRoundoff,
+                       (species_before < 0.).any(0) & ~cell);
+      }
     }
     if (dep) {  // write back only the cells a repair changed, cast once
       auto rows = cons.narrow(0, ICY, ny), now = cs.narrow(0, ICY, ny);
@@ -510,11 +527,22 @@ void EquationOfStateImpl::apply_primitive_limiter_(torch::Tensor const& prim) {
   if (!options->limiter()) return;  // no limiter
   auto& status = ef_status();
   auto nan = torch::isnan(prim);
+  bool rec = status.floors_armed();
   if (status.marks_armed()) {  // floors on a prim are floor_hit's to judge
     auto interior = phydro->pmb->part({0, 0, 0}, PartOptions().exterior(false));
     status.mark(1, nan.index(interior).any());
+    if (rec) status.floored(EfStatus::kFloorNan, nan.index(interior).any(0));
   }
   prim.masked_fill_(nan, 0.);
+  // the floor record counts them all the same: a primitive floor that acts
+  // before the last stage raises no redo flag (floor_hit sees the last state)
+  auto below = [&](EfStatus::Floor f, int row, double floor) {
+    if (!rec) return;
+    auto interior =
+        phydro->pmb->part({0, 0, 0}, PartOptions().exterior(false).ndim(3));
+    status.floored(f, prim[row].index(interior) < floor);
+  };
+  below(EfStatus::kFloorWDensity, IDN, options->density_floor());
   prim[IDN].clamp_min_(options->density_floor());
   if (nvar() <= IPR) return;  // shallow water: no pressure or species row
 
@@ -524,13 +552,19 @@ void EquationOfStateImpl::apply_primitive_limiter_(torch::Tensor const& prim) {
       auto interior =
           phydro->pmb->part({0, 0, 0}, PartOptions().exterior(false));
       // mass fractions: the same round-off bound as the conserved repair
-      status.mark(0, (prim.index(interior).narrow(0, ICY, ny) <
-                      -positivity_roundoff(prim.scalar_type()))
-                         .any());
+      auto y = prim.index(interior).narrow(0, ICY, ny);
+      auto negative = y < -positivity_roundoff(prim.scalar_type());
+      status.mark(0, negative.any());
+      if (rec) {
+        auto cell = negative.any(0);
+        status.floored(EfStatus::kFloorWSpecies, cell);
+        status.floored(EfStatus::kFloorRoundoff, (y < 0.).any(0) & ~cell);
+      }
     }
     prim.narrow(0, ICY, ny).clamp_min_(0.);
   }
 
+  below(EfStatus::kFloorWPressure, IPR, options->pressure_floor());
   prim[IPR].clamp_min_(options->pressure_floor());
 }
 
