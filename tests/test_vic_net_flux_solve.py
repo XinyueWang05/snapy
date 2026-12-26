@@ -184,9 +184,9 @@ class Pair:
                 drn = L[gas] - out(yf * F - a)
                 mt = L[2:4] - out(vt * F - At)
                 m = L[1] - out(dM) + h * g * dr
-                if not self.open:  # the walls: no transfer, p* = p -+ Z v
-                    m[0] += h / dz * (dp[0] - Z[0] * dv[0])
-                    m[-1] -= h / dz * (dp[-1] + Z[-1] * dv[-1])
+                # both ends, driver-filled too: a wall for the implicit change
+                m[0] += h / dz * (dp[0] - Z[0] * dv[0])
+                m[-1] -= h / dz * (dp[-1] + Z[-1] * dv[-1])
                 E = L[4] - out(Hf * F - GA) + g * mean(F - A) + self.W @ (dr - L[gas].sum(0))
                 pr = k * (E - v[0] * x[n : 2 * n] - (v[1:] * mt).sum(0) + ke * dr)
                 pr = pr + T * ((R[:, None] - k * cv[:, None]) * drn).sum(0)
@@ -308,7 +308,7 @@ CASES = {
     "no gravity": ({"g": 0.0}, {"noise": 15.0, "wind": 10.0, "tangential": (20.0, 10.0)}, 40.0, "reversed"),
     "outflow cut": ({"n": 96}, {"wind": 100.0, "upper": 0.0, "noise": 2.0, "tangential": (20.0, 10.0)}, 16.0, "cut"),
     "energy offsets": ({"u0": (0.0, 3.0, -900.0)}, {"noise": 15.0, "tangential": (20.0, 10.0)}, 60.0, "reversed"),
-    "driver-filled ends": ({"boundary-condition__external__x1-inner": "custom", "boundary-condition__external__x1-outer": "custom"}, {"wind": 15.0, "noise": 5.0}, 1.0, None),
+    "driver-filled ends": ({"boundary-condition__external__x1-inner": "custom", "boundary-condition__external__x1-outer": "custom"}, {"wind": 5.0, "noise": 2.0}, 40.0, None),
     "one gas": ({"species": None}, {"noise": 15.0, "tangential": (20.0, 10.0)}, 60.0, "reversed"),
     "three cells": ({"n": 3}, {"noise": 10.0}, 60.0, None),
 }
@@ -454,6 +454,22 @@ def test_contact_at_rest_stays():
         T = s.prim(s.cells(state[0]["hydro_u"]))[3]
         print(f"{rule:10s} at rest, largest temperature change {abs(T - T0).max():.1e} K")
         assert abs(T - T0).max() < 1e-3
+
+
+def test_flow_through_driver_filled_ends():
+    """A uniform 4 m/s flow through the ends stays uniform at 110 s steps."""
+    ends = {"boundary-condition__external__x1-inner": "custom", "boundary-condition__external__x1-outer": "custom"}
+    for rule in RULES:
+        s = Pair(rule, n=48, g=0.0, **ends)
+        state = s.load(s.mesh, contact(s, wind=4.0, lower=0.05))
+        for _ in range(20):
+            s.mesh.set_cycle(1)
+            for stage in range(3):
+                s.fill(state)
+                s.mesh.forward(state, 110.0, stage)
+            assert int(s.mesh.check_redo(state)) == 0, rule
+        T = s.prim(s.cells(state[0]["hydro_u"]))[3]
+        assert abs(T - T0).max() < 1e-6, (rule, abs(T - T0).max())
 
 
 def test_failed_column():

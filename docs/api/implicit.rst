@@ -94,8 +94,8 @@ ImplicitOptions
       ``dynamics/reconstruct/vertical/consistent-temperature: true`` with
       ``consistent-temperature-umin: 0``. Passive scalars, sedimentation,
       diffusion, embedded boundaries, graph capture and CUDA blocks are
-      refused. At driver-filled ends the explicit flux is kept, so sound
-      through them is not treated implicitly.
+      refused. At driver-filled ends the explicit flux is kept and the
+      implicit change sees a wall.
 
       :return: ``"off"`` (default), ``"donor"``, ``"flux-recon"`` or ``"recon"``
       :rtype: str

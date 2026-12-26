@@ -316,7 +316,6 @@ torch::Tensor ImplicitHydroImpl::forward_net_flux_(torch::Tensor du,
   int64_t const ncol = rho.size(0);
   auto bits = torch::zeros({ncol}, torch::kInt32);
   std::atomic<int> most{0}, cycles{0}, limited{0}, shorts{0};
-  auto const &bc = hydro.pmb->options->bfuncs();
   auto finite = [](torch::Tensor const &t) {
     return torch::isfinite(t).flatten(1).all(1);
   };
@@ -331,7 +330,6 @@ torch::Tensor ImplicitHydroImpl::forward_net_flux_(torch::Tensor du,
   q0.cv = cv.data_ptr<double>(), q0.R = R.data_ptr<double>();
   q0.klo = rows.data_ptr<double>(), q0.kmid = q0.klo + nx1;
   q0.khi = q0.kmid + nx1, q0.kt0 = kt0, q0.kt1 = kt1;
-  q0.wall_lo = is_reflecting(bc[0]), q0.wall_hi = is_reflecting(bc[1]);
   q0.rule = rule;
   auto at_column = [](torch::Tensor const &t, int64_t c) {
     return t.data_ptr<double>() + c * t.size(1) * t.size(2);

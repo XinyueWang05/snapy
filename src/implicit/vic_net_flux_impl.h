@@ -35,7 +35,6 @@ struct NetFluxColumn {
   //! the corrected potential energy's work rows (GravityWork::update_rows)
   double const *klo, *kmid, *khi;
   double kt0, kt1;
-  bool wall_lo, wall_hi;  //!< reflecting; else the driver fills the end
   NetFluxRule rule;
 };
 
@@ -223,14 +222,15 @@ inline bool net_flux_column(NetFluxColumn const& q, NetFluxResult& out,
         }
       }
     }
-    // a reflecting wall: no transfer, p* = p -+ Z v
+    // both ends, reflecting or filled by the driver: the implicit change sees
+    // a wall, no transfer and dp* = dp -+ Z dv
     auto wall = [&](int i, double s) {
       wk.a[i](1, 0) -= h * Z[i] / dz * q.vel[i] / rho[i];
       wk.a[i](1, 1) += h * Z[i] / dz / rho[i];
       wk.a[i](1, 2) += s * h / dz;
     };
-    if (q.wall_lo) wall(0, -1.);
-    if (q.wall_hi) wall(n - 1, 1.);
+    wall(0, -1.);
+    wall(n - 1, 1.);
 
     for (int i = 0; i < n; ++i)
       for (int r = 0; r < 3; ++r) {
