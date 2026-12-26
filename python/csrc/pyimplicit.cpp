@@ -29,7 +29,9 @@ void bind_implicit(py::module &m) {
       .ADD_OPTION(std::string, snap::ImplicitOptionsImpl, precision)
       .ADD_OPTION(bool, snap::ImplicitOptionsImpl, fallback_fp64)
       .ADD_OPTION(double, snap::ImplicitOptionsImpl, advection_cfl)
-      .ADD_OPTION(double, snap::ImplicitOptionsImpl, shear_cfl);
+      .ADD_OPTION(double, snap::ImplicitOptionsImpl, shear_cfl)
+      .ADD_OPTION(std::string, snap::ImplicitOptionsImpl, net_flux)
+      .ADD_OPTION(bool, snap::ImplicitOptionsImpl, test_only_closure_off);
 
   ADD_SNAP_MODULE(ImplicitHydro, ImplicitOptions)
       .def(py::init<snap::ImplicitOptions, torch::nn::Module *>(),

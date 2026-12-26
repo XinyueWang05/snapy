@@ -31,6 +31,7 @@ HydroImpl::HydroImpl(const HydroOptions& options_, torch::nn::Module* p)
 void HydroImpl::reset() {
   _forcing_work = torch::Tensor();
   TORCH_CHECK(pmb, "[Hydro] Parent MeshBlock is null");
+  check_net_flux(*pmb, *options);
   TORCH_CHECK(
       options->conversion_order() == 2 || options->conversion_order() == 4,
       "[Hydro] dynamics/conversion-order must be 2 or 4, got ",
@@ -50,13 +51,17 @@ void HydroImpl::reset() {
   // explicit vertical step only; with the column solve (implicit-scheme != 0)
   // it is not yet consistent with the solve's linearisation and gives
   // kelvin-size errors at a slow drift with gravity, so it refuses rather
-  // than fail silently (study thread, 2026-12-25)
+  // than fail silently (study thread, 2026-12-25). The net-flux solve
+  // (integration/vic-net-flux) is designed with it; check_net_flux has then
+  // required the closure, at speed gate 0
+  bool net_flux = options->icorr() && options->icorr()->net_flux_on();
   for (auto const& recon : {options->recon1(), options->recon23()}) {
-    TORCH_CHECK(!(recon && recon->consistent_temperature() &&
-                  options->icorr() && options->icorr()->scheme() != 0),
-                "[Hydro] dynamics/reconstruct consistent-temperature requires "
-                "integration/implicit-scheme 0 (explicit vertical step); the "
-                "closure with the column solve is not yet designed");
+    TORCH_CHECK(
+        !(recon && recon->consistent_temperature() && options->icorr() &&
+          options->icorr()->scheme() != 0 && !net_flux),
+        "[Hydro] dynamics/reconstruct consistent-temperature requires "
+        "integration/implicit-scheme 0 (explicit vertical step); the "
+        "closure with the column solve is not yet designed");
     // the split (perturbation) faces carry p' about pressure_base1, not the
     // total pressure the closure's temperature needs
     TORCH_CHECK(

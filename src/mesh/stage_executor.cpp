@@ -48,6 +48,7 @@ bool GraphKey::operator==(GraphKey const& other) const {
          stage == other.stage && segment == other.segment && dt == other.dt &&
          implicit_precision == other.implicit_precision &&
          implicit_fallback_fp64 == other.implicit_fallback_fp64 &&
+         implicit_net_flux == other.implicit_net_flux &&
          thermo_epoch == other.thermo_epoch;
 }
 
@@ -658,6 +659,10 @@ std::vector<std::string> StageExecutor::config_reasons(int block) const {
 #ifndef USE_CUDA
   why.push_back("snapy was built without CUDA");
 #endif
+  if (hydro->icorr() && hydro->icorr()->net_flux_on())
+    why.push_back(
+        "integration/vic-net-flux is on: its column solve is not tested under "
+        "capture");
   // B3: the cubed sphere (gnomonic-equiangle panels of a cubed-sphere
   // layout): its in-stage panel-seam exchanges are cuts
   bool cubed_sphere = op->coord()->type() == "gnomonic-equiangle" &&
@@ -804,6 +809,7 @@ GraphKey StageExecutor::make_key(int block, int segment, Variables const& vars,
   if (auto const& icorr = pmb->options->hydro()->icorr()) {
     key.implicit_precision = icorr->precision();
     key.implicit_fallback_fp64 = icorr->fallback_fp64();
+    key.implicit_net_flux = icorr->net_flux();
   }
   if (auto pthermo = thermo_of(block))
     key.thermo_epoch = kintera::alloc_epoch(*pthermo);

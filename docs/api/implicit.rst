@@ -69,3 +69,32 @@ ImplicitOptions
 
       :return: Shear Courant number (default 0.0)
       :rtype: float
+
+   .. method:: net_flux() -> str
+               net_flux(value: str) -> ImplicitOptions
+
+      Get or set the net-flux column solve, from YAML
+      ``integration/vic-net-flux``. **The solve is not implemented yet**: with
+      any value but ``off`` a supported block is built and then raises at its
+      first solve. ``donor``, ``flux-recon`` and ``recon`` name the face values
+      it will use where the net flux reverses or the explicit flux is almost
+      zero. It requires ``implicit-scheme: 1``, a Cartesian grid with one block
+      in x1, FP64 total-state dynamics, ``ideal-moist`` with gas species only,
+      HLLC, reflecting or driver-filled (``custom``) x1 ends, and
+      ``dynamics/reconstruct/vertical/consistent-temperature: true`` with
+      ``consistent-temperature-umin: 0``. Passive scalars, sedimentation,
+      diffusion, embedded boundaries and graph capture are refused.
+
+      :return: ``"off"`` (default), ``"donor"``, ``"flux-recon"`` or ``"recon"``
+      :rtype: str
+
+   .. method:: test_only_closure_off() -> bool
+               test_only_closure_off(value: bool) -> ImplicitOptions
+
+      TEST ONLY. Lets ``net_flux`` run without the consistent-temperature
+      closure, to measure what the closure costs and does. No deck key sets it.
+      Call it before the block is built; the block then prints a ``TEST ONLY``
+      line.
+
+      :return: Whether the switch is set (default ``False``)
+      :rtype: bool

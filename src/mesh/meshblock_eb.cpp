@@ -506,6 +506,10 @@ class EmbeddedBoundaryUpdate {
 };
 
 void MeshBlockImpl::set_embedded_boundary(EBGeometry const& g) {
+  auto const& icorr = phydro->options->icorr();
+  TORCH_CHECK(!(icorr && icorr->net_flux_on()),
+              "[MeshBlock] integration/vic-net-flux requires no embedded "
+              "boundary: cut cells and mapped terrain are not derived");
   bool sphere = g.panel >= 0;
   auto coord_type = options->coord()->type();
   TORCH_CHECK(

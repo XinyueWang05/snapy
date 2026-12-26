@@ -22,6 +22,9 @@
 
 namespace snap {
 
+class MeshBlockImpl;
+struct HydroOptionsImpl;
+
 //! The VIC matrices: the full 5x5 blocks, or the partial 3x3 blocks of rows
 //! and columns {rho, m1, E} (implicit-scheme 9 and 1); the value is the size.
 enum class VicMatrix : int { partial = 3, full = 5 };
@@ -42,13 +45,32 @@ struct ImplicitOptionsImpl {
   int size() const { return static_cast<int>(matrix()); }
 
   std::string type() const;
+  //! the net-flux column solve is asked for (net_flux not off)
+  bool net_flux_on() const { return net_flux() != "off"; }
   ADD_ARG(int, scheme) = 0;
   ADD_ARG(std::string, precision) = "auto";
   ADD_ARG(bool, fallback_fp64) = true;
   ADD_ARG(double, advection_cfl) = 1.0;
   ADD_ARG(double, shear_cfl) = 0.0;
+  //! integration/vic-net-flux: the net-flux column solve (#454 study, design
+  //! A) and its face values where the net flux reverses or the explicit flux
+  //! is almost zero: off, donor, flux-recon or recon. Not implemented yet: a
+  //! configuration that passes check_net_flux stops at its first solve
+  ADD_ARG(std::string, net_flux) = "off";
+  //! TEST ONLY: run the net-flux solve without the consistent-temperature
+  //! closure. No deck key sets it; test code calls it on the options before
+  //! the block is built, and the block then prints a TEST ONLY line
+  ADD_ARG(bool, test_only_closure_off) = false;
 };
 using ImplicitOptions = std::shared_ptr<ImplicitOptionsImpl>;
+
+//! refuses a value that integration/vic-net-flux does not have
+void check_net_flux_value(std::string const& value);
+//! With integration/vic-net-flux on, refuses every configuration the net-flux
+//! solve does not cover; the message names the key and the setting. Called
+//! when the block is built and again at each solve, because options can change
+//! in between. With the key off it only refuses test_only_closure_off.
+void check_net_flux(MeshBlockImpl const& pmb, HydroOptionsImpl const& hydro);
 
 class HydroImpl;
 
@@ -175,6 +197,8 @@ class ImplicitHydroImpl : public torch::nn::Cloneable<ImplicitHydroImpl> {
   void ensure_factors_();
   torch::Tensor _pivot, _z0, _z1;
   bool _factored = false;
+  //! the block printed the TEST ONLY line (options->test_only_closure_off)
+  bool _test_only = false;
 
   torch::Tensor _a, _b, _c, _delta, _du0, _corr, _mass_corr, _clamp_residual,
       _dry_clamp_step;

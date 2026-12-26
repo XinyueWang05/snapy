@@ -28,11 +28,20 @@ ImplicitOptions ImplicitOptionsImpl::from_yaml(const std::string& filename,
   auto config = YAML::LoadFile(filename);
   if (!config["integration"]) return nullptr;
   auto intg = config["integration"];
+  // the net-flux solve; PyYAML writes off as false
+  auto net_flux = intg["vic-net-flux"].as<std::string>("off");
+  if (net_flux == "false") net_flux = "off";
+  check_net_flux_value(net_flux);
+  // #454's key. Where snapy does not have it, check_keys refuses it by name
+  TORCH_CHECK(
+      net_flux == "off" || !intg["vic-cancel-counterflow"].as<bool>(false),
+      "integration/vic-net-flux requires integration/vic-cancel-counterflow "
+      "false: the net-flux solve leaves that key nothing to do");
   // pyharp's integrator reads this block too, so its keys are listed by name
   check_keys(intg, "integration",
              {"implicit-scheme", "implicit-advection-cfl", "shear-cfl",
-              "implicit-precision", "implicit-fallback-fp64", "execution",
-              "execution-strict", "redo"},
+              "implicit-precision", "implicit-fallback-fp64", "vic-net-flux",
+              "execution", "execution-strict", "redo"},
              "pyharp",
              {"type", "cfl", "tlim", "nlim", "ncycle_out", "verbose"});
   auto op =
@@ -43,8 +52,12 @@ ImplicitOptions ImplicitOptionsImpl::from_yaml(const std::string& filename,
                     !intg["implicit-fallback-fp64"],
                 "integration/implicit-advection-cfl and shear-cfl bound an "
                 "implicit direction: set implicit-scheme or remove them");
+    TORCH_CHECK(net_flux == "off",
+                "integration/vic-net-flux requires integration/implicit-scheme "
+                "1, got none or 0");
     return nullptr;
   }
+  op->net_flux() = net_flux;
   op->precision() = intg["implicit-precision"].as<std::string>(op->precision());
   op->fallback_fp64() =
       intg["implicit-fallback-fp64"].as<bool>(op->fallback_fp64());
@@ -127,6 +140,14 @@ void ImplicitHydroImpl::reset() {
               "[ImplicitHydro] implicit-scheme 0 has no module (V3 I-8): "
               "leave the hydro icorr options unset, or write implicit-scheme: "
               "0 in YAML, for no implicit correction");
+  // Hydro has checked the options (check_net_flux) before it builds this
+  _test_only = options->test_only_closure_off();
+  if (_test_only)
+    SINFO(ImplicitHydro)
+        << "TEST ONLY: integration/vic-net-flux " << options->net_flux()
+        << " runs without the consistent-temperature closure; not a supported "
+           "configuration"
+        << std::endl;
   _fp64_fallbacks =
       register_buffer("fp64_fallbacks", torch::zeros({}, torch::kInt64));
   build_grid_constants();
@@ -336,6 +357,17 @@ torch::Tensor ImplicitHydroImpl::forward_stage(
     torch::Tensor du, torch::Tensor w, torch::Tensor gamma, StepDt dt,
     FluxRegister* reg, StepDt post_dt, torch::Tensor const& retry,
     torch::Tensor const& base) {
+  if (options->net_flux_on()) {
+    check_net_flux(*phydro->pmb, *phydro->options);
+    TORCH_CHECK(options->test_only_closure_off() == _test_only,
+                "[ImplicitHydro] test_only_closure_off (TEST ONLY) must be set "
+                "before the block is built");
+    // the net-flux solve replaces this stop, and only this stop
+    TORCH_CHECK(false, "[ImplicitHydro] integration/vic-net-flux ",
+                options->net_flux(),
+                ": the net-flux column solve is not implemented yet; set "
+                "vic-net-flux: off to run the present column solve");
+  }
   auto eb = phydro->pmb->eb_geometry();
   TORCH_CHECK(eb || phydro->options->grav(),
               "[ImplicitHydro] forcing does not have const-gravity");

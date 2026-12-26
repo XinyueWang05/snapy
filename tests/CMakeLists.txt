@@ -606,6 +606,8 @@ snapy_add_python_test(test_fix_vapor_counts_every_column TIMEOUT 120 LABELS "pyt
 snapy_add_python_test(test_implicit_advection_cfl TIMEOUT 60 LABELS "python;hydro;implicit")
 # consistent-temperature face closure at a moving composition contact (#494 study)
 snapy_add_python_test(test_consistent_temperature TIMEOUT 300 LABELS "python;hydro;recon")
+# integration/vic-net-flux: its refusals and the not-implemented stop (#454 study)
+snapy_add_python_test(test_vic_net_flux TIMEOUT 300 LABELS "python;hydro;implicit")
 # axial angular momentum in flux form on six cubed-sphere panels (#314)
 # FaceFloor counts on the FP32 split path (V3 C5)
 snapy_add_python_test(test_fp32_face_floor_counts TIMEOUT 300
