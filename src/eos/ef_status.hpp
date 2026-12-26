@@ -65,6 +65,8 @@ class EfStatus {
     kFloorFaceDensity,   //!< faces, from the monitor's face_floor.* counters:
     kFloorFacePressure,  //!< zero unless dynamics/face-event-counts is on
     kFloorFaceSpecies,
+    kFloorSpeciesClamp,  //!< the column solve's clamp cut a species transfer
+                         //!< out of the cell; raises no retry
     kNumFloors
   };
   //! What a floor's change is measured against, in the same cell. Never the
@@ -101,7 +103,7 @@ class EfStatus {
         "species",     "species_roundoff", "w_density",
         "w_pressure",  "w_species",        "forcing",
         "dry_clamp",   "face_density",     "face_pressure",
-        "face_species"};
+        "face_species", "species_clamp"};
     return names[f];
   }
 

@@ -17,7 +17,7 @@
 namespace {
 
 constexpr int kCell = 3;
-constexpr int kVar = snap::ICY + 1;  // room for one species
+constexpr int kVar = snap::ICY + 2;  // room for two species
 constexpr int kStride1 = kCell;
 constexpr int kStride2 = 1;
 
@@ -53,8 +53,9 @@ struct Column {
   void run(int ny = 0) {
     snap::vic_constituent_column<double, 3>(du.data(), w.data(), mass.data(),
                                             delta.data(), vol.data(), kCell, 0,
-                                            ny, kStride1, kStride2);
+                                            ny, kStride1, kStride2, cut);
   }
+  double cut[kCell] = {};  // the species mass each donor cell held back
   // > 0 where the dry-gas clamp acted: the mass it withheld
   double mark(int i) const { return mass[snap::IPR * kStride1 + i]; }
   double face(int f) const { return mass[(snap::IVX + 1) * kStride1 + f]; }
@@ -150,4 +151,33 @@ TEST(vic_clamp_inflow,
   EXPECT_GE(c.species(1) + 0.1, 0.);  // never below the kept margin
   EXPECT_NEAR(c.species(0), -c.species(1), 1e-12);
   EXPECT_EQ(c.species(2), 0.);
+}
+
+// The species a donor cell was asked for and did not send is reported on that
+// cell, in both directions, and only there; the transfer still conserves it.
+TEST(vic_clamp_inflow, species_cut_reports_the_donor_cell) {
+  double const gone[2] = {0.15, 0.18};
+  double const still[kCell] = {0., 0., 0.};
+  double const up[kCell] = {-0.5, 0.5, 0.}, down[kCell] = {0., 0.5, -0.5};
+  for (bool rises : {true, false}) {
+    Column c;
+    c.set(still, rises ? up : down);
+    int donor = rises ? 0 : 2;
+    // the explicit step took 0.15 and 0.18 of the donor's 0.2 of each species,
+    // the solve asks for 0.1 of each, so 0.05 + 0.08 is held back; dry gas
+    // replaces them, so that the solve's request stays the same
+    for (int n = 0; n < 2; ++n) {
+      for (int i = 0; i < kCell; ++i)
+        c.w[(snap::ICY + n) * kStride1 + i] = 0.2;
+      c.du[(snap::ICY + n) * kStride1 + donor] = -gone[n];
+      c.du[snap::IDN * kStride1 + donor] += gone[n];
+    }
+    c.run(2);
+    for (int i = 0; i < kCell; ++i) {
+      EXPECT_EQ(c.mark(i), 0.) << "cell " << i;
+      EXPECT_NEAR(c.cut[i], i == donor ? 0.13 : 0., 1e-11) << "cell " << i;
+    }
+    EXPECT_NEAR(c.species(donor), -0.05, 1e-11);
+    EXPECT_NEAR(c.species(0) + c.species(1) + c.species(2), 0., 1e-15);
+  }
 }

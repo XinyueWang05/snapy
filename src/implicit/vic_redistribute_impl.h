@@ -88,6 +88,9 @@ void DISPATCH_MACRO vic_backward_substitute(
 //   MASS(IPR, i)      : > 0 where pass 3a's dry-gas clamp emptied donor cell i:
 //                       the dry mass it did not let go [mass/step];
 //                       ImplicitHydro keeps it and leaves 1 there
+//   species_cut[i*stride2] (optional; zeroed by the caller): the species mass
+//                       pass 3b's clamps did not let donor cell i send, summed
+//                       over the species [mass/step]
 //   MASS(IVX+(dir+2)%3, i) : the TOTAL (dry + species) mass that face moved
 //                       after the clamps [mass/step], gravity work; dir == 0
 // Assumes the whole column lives on this rank (implicit is nb1 = 1 by
@@ -96,7 +99,8 @@ template <typename T, int N>
 void DISPATCH_MACRO vic_constituent_column(T* du, T* w, T* mass_fix,
                                            Eigen::Matrix<T, N, 1>* delta,
                                            T* vol, int nlayer, int dir, int ny,
-                                           int stride1, int stride2) {
+                                           int stride1, int stride2,
+                                           T* species_cut = nullptr) {
   // pass 1: per-cell mass increments and the column residual
   T R = 0, S = 0;
   for (int i = 0; i < nlayer; ++i) {
@@ -201,7 +205,10 @@ void DISPATCH_MACRO vic_constituent_column(T* du, T* w, T* mass_fix,
               (W(IDN, f) * W(ICY + n, f) * keep + DU(ICY + n, f)) * VOL(f) +
               inflow;
           if (avail_dn < 0) avail_dn = 0;
-          if (q < -avail_dn) q = -avail_dn;
+          if (q < -avail_dn) {
+            if (species_cut) species_cut[f * stride2] += -avail_dn - q;
+            q = -avail_dn;
+          }
           inflow = -q;
         } else {
           inflow = 0;
@@ -219,7 +226,10 @@ void DISPATCH_MACRO vic_constituent_column(T* du, T* w, T* mass_fix,
 
       T q = MASS(ICY + n, i + 1);  // limited above if it moves down
       MASS(ICY + n, i + 1) = 0;
-      if (q > avail) q = avail;  // draining cell i upward
+      if (q > avail) {  // draining cell i upward
+        if (species_cut) species_cut[i * stride2] += q - avail;
+        q = avail;
+      }
 
       MASS(ICY + n, i) -= q / VOL(i);
       MASS(ICY + n, i + 1) += q / VOL(i + 1);

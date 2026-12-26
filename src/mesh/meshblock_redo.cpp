@@ -147,7 +147,9 @@ std::string MeshBlockImpl::floor_step_text(torch::Tensor const& steps,
                            {EfStatus::kStepNoBefore, "value before"}})
       if (ps[f][k] > 0.)
         os << ", " << name << " no scale in " << static_cast<int64_t>(ps[f][k]);
-    if (!amounts.defined() || f >= EfStatus::kFloorFaceDensity) continue;
+    bool face =
+        f >= EfStatus::kFloorFaceDensity && f <= EfStatus::kFloorFaceSpecies;
+    if (!amounts.defined() || face) continue;
     // a face holds no mass: no total. The two species columns are one repair
     bool species =
         f == EfStatus::kFloorSpecies || f == EfStatus::kFloorRoundoff;

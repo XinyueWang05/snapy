@@ -245,6 +245,9 @@ void ImplicitHydroImpl::ensure_workspace(at::IntArrayRef wshape,
   auto st_shape = std::vector<int64_t>{wshape[1], wshape[2]};
   if (needs_reset(_stage_status, st_shape))  // unregistered scratch
     _stage_status = torch::empty(st_shape, wopts);
+  auto cell_shape = std::vector<int64_t>{wshape[1], wshape[2], wshape[3]};
+  if (needs_reset(_species_cut, cell_shape))  // unregistered scratch
+    _species_cut = torch::empty(cell_shape, wopts);
   auto i32 = wopts.dtype(torch::kInt32);
   if (!_status.defined() || _status.sizes().vec() != st_shape)
     _status = torch::zeros(st_shape, i32);
@@ -320,6 +323,7 @@ void ImplicitHydroImpl::swap_scratch_() {
   std::swap(_corr, _corr64);
   std::swap(_mass_corr, _mass_corr64);
   std::swap(_stage_status, _stage_status64);
+  std::swap(_species_cut, _species_cut64);
 }
 
 torch::Tensor ImplicitHydroImpl::merge_fp64(torch::Tensor const& retry) {
@@ -404,6 +408,7 @@ torch::Tensor ImplicitHydroImpl::forward_stage(
   if (!retry.defined()) _factored = keep;
   _du0.copy_(du);
   _mass_corr.zero_();
+  _species_cut.zero_();
 
   // restore exactly if this solve is rejected; the solve changes only these
   // two rows of w in place (the frame projection)
@@ -469,6 +474,7 @@ torch::Tensor ImplicitHydroImpl::forward_stage(
         .add_input(_delta)
         .add_owned_input(face_lo.index(interior))
         .add_owned_input(face_hi.index(interior))
+        .add_owned_input(_species_cut.unsqueeze(0).index(interior))  // written
         .add_owned_input(per_column(status_in))  // written per column
         .add_input(keep || reuse ? _pivot : _delta);
     return cfg;
@@ -802,6 +808,16 @@ torch::Tensor ImplicitHydroImpl::forward_stage(
           // have ended this far below zero
           return EfStatus::Before{
               -(dry_cut / volume).index(cells), w[IDN].index(cells), {}};
+        });
+    // the species clamp raises no retry; the size is what it withheld, summed
+    // over the species it cut
+    auto species_cut = torch::where(drop3, 0., _species_cut);
+    phydro->pmb->pefs->floored(
+        EfStatus::kFloorSpeciesClamp, (species_cut > 0.).index(cells),
+        (species_cut / volume).index(cells),
+        /*again=*/true, [&] {
+          return EfStatus::Before{
+              -(species_cut / volume).index(cells), w[IDN].index(cells), {}};
         });
   }
   // the step's status: the FP32 (or only) stage's bits; the FP64 stage marks

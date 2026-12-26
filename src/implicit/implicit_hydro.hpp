@@ -190,6 +190,9 @@ class ImplicitHydroImpl : public torch::nn::Cloneable<ImplicitHydroImpl> {
   mutable torch::Tensor _status_lut;  // [32] bool: status() per low-bit word
   torch::Tensor _sin_theta;  // sqrt(1 - cos^2) of the cell angle (grid-fixed)
   torch::Tensor _stage_status;  // [nc3, nc2] the stage's, solve dtype (kernel)
+  // [nc3, nc2, nc1] the species mass the clamps withheld from each donor cell
+  // in the stage, for the floor record only (kernel)
+  torch::Tensor _species_cut, _species_cut64;
   torch::Tensor _stage_failed;  // [nc3, nc2] bool: the FP64 stage's predicate
   //! the FP64 stage's scratch, swapped in for that stage (I-6)
   torch::Tensor _a64, _b64, _c64, _delta64, _du064, _corr64, _mass_corr64,

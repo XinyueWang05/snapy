@@ -29,7 +29,7 @@ import torch
 from test_vic_net_flux import build, deck, off
 
 NAMES = ("nan", "density", "temperature", "species", "species_roundoff", "w_density", "w_pressure", "w_species",
-         "forcing", "dry_clamp", "face_density", "face_pressure", "face_species")
+         "forcing", "dry_clamp", "face_density", "face_pressure", "face_species", "species_clamp")
 COL = {name: i for i, name in enumerate(NAMES)}
 G, N = 3, 16
 KEYS = ("off", "donor", "flux-recon", "recon")
@@ -731,6 +731,61 @@ def test_dry_clamp_is_counted():
     assert step[CHANGE] >= clamp[:, CHANGE].max() and np.isinf(step[BY_BEFORE]) and step[NO_BEFORE] >= 1, step
 
 
+def thin_contact(mesh, speed):
+    """A vapour contact in a flow that leaves the middle for the upper wall."""
+    w = torch.zeros(7, 1, 1, N + 2 * G, dtype=torch.float64)
+    z = torch.arange(N + 2 * G, dtype=torch.float64) - G + 0.5
+    w[0], w[4], w[5] = 0.1, 1.0e5, 0.1
+    w[1], w[2] = speed * torch.sin(np.pi * z / N), 5.0 * torch.sin(z)
+    w[6] = torch.where(z < N / 2, 0.65, 0.05)
+    return mesh.initialize([{"hydro_w": w}])[0]
+
+
+def test_species_clamp_is_counted():
+    """The clamp on the column solve's species transfers raises no retry: an
+    accepted step in which it is the only one that acts has a record, with the
+    size of what it withheld. Design A does not pass through that clamp."""
+    still, f = {"forcing__const-gravity__grav1": 0.0}, COL["species_clamp"]
+    mesh = make("off", **still)
+    state = thin_contact(mesh, 40.0)
+    rho = state[0]["hydro_u"][[0, 5, 6], 0, 0, G:-G].abs().sum(0).numpy().copy()
+    # both clamps act in the rejected attempt, whose record stays apart
+    assert attempt(mesh, state, 60.0)[0] == 1
+    lost = counts(mesh)
+    assert lost[:, f].any() and lost[:, COL["dry_clamp"]].any(), lost
+    out = []
+    text = printed(lambda: out.append(attempt(mesh, state, 30.0)))
+    assert out[0][0] == 0
+    assert "accepted, cells changed by floors: " in text and "species_clamp" in text, text
+    got = counts(mesh)
+    clamped = got[:, COL["species_clamp"]].copy()
+    assert clamped[1:].sum() >= 1 and clamped[0] == 0, got
+    got[:, COL["species_clamp"]] = 0
+    assert not got.any() and float(buffer(mesh, "hydro.icorr.dry_clamp_step")[0]) == 0, got
+    np.testing.assert_array_equal(totals(mesh)[0][:, f], clamped)
+    np.testing.assert_array_equal(totals(mesh)[1][:, f], lost[:, f])
+    # sizes: the withheld density, over the cell's total density at the start
+    size, cell, step = sizes(mesh)[:, f], cells(mesh)[:, f], steps(mesh)[f]
+    on = clamped > 0
+    assert np.array_equal(size > 0, on) and np.isfinite(size).all(), size
+    assert (cell[on, CHANGE] > 0).all() and (cell[on, BEFORE] == -cell[on, CHANGE]).all(), cell
+    ratio = cell[on, CHANGE] / size[on]
+    assert all(np.isclose(rho, r, rtol=1e-12).any() for r in ratio), (ratio, rho)
+    assert step[CHANGE] >= cell[:, CHANGE].max() and np.isfinite(step[BY_DENSITY]), step
+    assert step[NO_DENSITY] == 0 and np.isinf(step[BY_BEFORE]) and step[NO_BEFORE] >= 1, step
+    np.testing.assert_array_equal(steps(mesh, True)[0][f], step)
+    np.testing.assert_array_equal(amounts(mesh, True)[0][:, f], amounts(mesh)[:, f])
+    assert (amounts(mesh)[on, f] > 0).all()
+    run = printed(lambda: mesh.finalize(state, 30.0))
+    kept = run.split("largest sum in one cell over an accepted step: ")[1].split("; largest sum")[0]
+    assert kept.startswith("species_clamp ") and "run total" in kept, run
+    # a small step cuts nothing, and design A never does
+    for key, dt in (("off", 1.0), ("donor", 1.0), ("donor", 30.0)):
+        mesh = make(key, **still)
+        attempt(mesh, thin_contact(mesh, 40.0), dt)
+        assert not counts(mesh)[:, COL["species_clamp"]].any(), (key, dt)
+
+
 def test_face_floors_follow_the_event_counts():
     """The face columns split the step's face_floor.* counts by stage, if the
     deck counts them. No gravity: with it x1 faces have their own fallback."""
@@ -739,11 +794,11 @@ def test_face_floors_follow_the_event_counts():
         for on in (True, False):
             mesh = make(key, **low, **{"dynamics__face-event-counts": on, "integration__redo": False})
             attempt(mesh, start(mesh, 60.0), 1.0)
-            got = counts(mesh)[:, COL["face_density"]:]
+            got = counts(mesh)[:, COL["face_density"]:COL["face_species"] + 1]
             step = buffer(mesh, "hydro.monitor_counters")[7:10].numpy()  # after the seven ef.* counters
             np.testing.assert_array_equal(got.sum(0), step)
             assert bool(got[1:, 1].any()) == on and not got[0].any(), (key, on, got)
-            size = sizes(mesh)[:, COL["face_density"]:]
+            size = sizes(mesh)[:, COL["face_density"]:COL["face_species"] + 1]
             assert np.array_equal(size > 0, got > 0) and np.isfinite(size).all(), (key, on, size)
             assert size.max() < 1.0, size
 

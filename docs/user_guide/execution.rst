@@ -193,8 +193,8 @@ floor that acts after stage 1 or 2, and is gone at the end of the step, raises
 no retry.
 
 ``dict(block.named_buffers())`` holds two integer tables. ``floor_counts``
-``[1 + stages, 13]`` is the last attempt's: row 0 is the step's input state, row
-``s`` the state stage ``s`` left. ``floor_totals`` ``[2, 1 + stages, 13]`` sums
+``[1 + stages, 14]`` is the last attempt's: row 0 is the step's input state, row
+``s`` the state stage ``s`` left. ``floor_totals`` ``[2, 1 + stages, 14]`` sums
 the run's accepted steps ``[0]`` and rejected attempts ``[1]``. The columns:
 
 - 0 ``nan``: a NaN set to zero;
@@ -208,7 +208,10 @@ the run's accepted steps ``[0]`` and rejected attempts ``[1]``. The columns:
 - 9 ``dry_clamp``: the dry-gas clamp of the vertical implicit correction;
 - 10 to 12 ``face_density``, ``face_pressure``, ``face_species``: reconstructed
   faces, not cells, in all directions. Zero unless ``dynamics.face-event-counts``
-  is ``true``.
+  is ``true``;
+- 13 ``species_clamp``: the vertical implicit correction asked a cell for more of
+  a species than it held, and the transfer was cut. Unlike ``dry_clamp`` it
+  raises no retry.
 
 The size of each change is kept beside the counts, in FP64 tables of the same
 shapes: ``floor_sizes`` and, over the run, ``floor_size_totals`` hold the largest
@@ -216,8 +219,8 @@ change of one cell or face relative to a scale of that cell or face;
 ``floor_amounts`` and ``floor_amount_totals`` hold the sum of the changes, each
 times its cell's volume. The scale is never the repaired value:
 
-- columns 1, 3, 4, 5, 8 and 9, a density: the cell's total density at the start
-  of the step, ``|dry| + sum |species|``. A cell's negative species are added up;
+- columns 1, 3, 4, 5, 8, 9 and 13, a density: the cell's total density at the
+  start of the step, ``|dry| + sum |species|``. A cell's negative species are added up;
 - columns 2 and 6, an energy density or a pressure: the cell's total energy
   density ``|E|`` at the start of the step;
 - columns 7 and 12, a mass fraction: 1;
@@ -233,18 +236,19 @@ every stage's change without the Runge-Kutta weights. A face floor changes a flu
 its sum weights each face with the volume of the cell above it, a mass fraction
 also with the smaller density beside it.
 
-The absolute changes are kept too, on the CPU. ``floor_cells`` ``[1 + stages, 13,
-5]`` and the run's ``floor_cell_totals`` ``[2, 1 + stages, 13, 5]`` hold, per state
+The absolute changes are kept too, on the CPU. ``floor_cells`` ``[1 + stages, 14,
+5]`` and the run's ``floor_cell_totals`` ``[2, 1 + stages, 14, 5]`` hold, per state
 and column: the largest absolute change; that cell's value before the floor; its
 total density before the floor; and the smallest value and the smallest total
 density before the floor of all the cells the floor changed (infinite: none).
 Species changes are partial densities and are added up over a cell's negative
 species, whose lowest value is the one kept; mass fractions are multiplied by the
 total density of the cell or face. The dry clamp's value before is the negative
-density the cell would have ended at. A face has its own value and its own total
-density, on its own side.
+density the cell would have ended at; the species clamp's is minus the density it
+withheld, added up over the species it cut. A face has its own value and its own
+total density, on its own side.
 
-``floor_steps`` ``[13, 5]`` and ``floor_step_totals`` ``[2, 13, 5]`` add the absolute
+``floor_steps`` ``[14, 5]`` and ``floor_step_totals`` ``[2, 14, 5]`` add the absolute
 changes of one cell, or one side of a face, over the states of a step, and hold
 the largest sum; the largest sum over the cell's total density; the largest sum
 over the cell's own value before the floor; and in how many cells the density,

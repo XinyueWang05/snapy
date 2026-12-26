@@ -36,6 +36,7 @@ enum VicOperand : int {
   kVicDelta,
   kVicWorkLo,
   kVicWorkHi,
+  kVicSpeciesCut,  //!< per cell: vic_constituent_column's species_cut
   kVicStatus,
   kVicPivot,  //!< the kept factors' pivots and row scales (VicParams::keep)
   kVicZ0,
@@ -230,7 +231,8 @@ DISPATCH_MACRO void vic_redistribute_column(char* const* p, VicLayout const& L,
     while (hi < nlayer && area[hi * stride2] > 0 && vol[hi * stride2] > 0) ++hi;
     vic_constituent_column<T, N>(
         du + lo * stride2, w + lo * stride2, mass_fix + lo * stride2,
-        delta + lo, vol + lo * stride2, hi - lo, dir, L.ny, stride1, stride2);
+        delta + lo, vol + lo * stride2, hi - lo, dir, L.ny, stride1, stride2,
+        vic_op<T>(p, kVicSpeciesCut) + lo * stride2);
     if constexpr (N == 3)
       vic_tangential_momentum_column(
           du + lo * stride2, w + lo * stride2, mass_fix + lo * stride2,
