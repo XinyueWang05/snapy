@@ -167,6 +167,14 @@ void ImplicitHydroImpl::reset() {
       register_buffer("clamp_residual", torch::zeros({1}, torch::kFloat64));
   _dry_clamp_step =
       register_buffer("dry_clamp_step", torch::zeros({1}, torch::kFloat64));
+  _nf_total = _nf_wlr = _nf_du0 = _nf_net = _nf_stats = torch::Tensor();
+  if (options->net_flux_on()) {
+    _nf_stats =
+        register_buffer("net_flux_stats", torch::zeros({4}, torch::kFloat64));
+    if (options->net_flux() != "donor")
+      _nf_wlr =
+          register_buffer("net_flux_wlr", torch::empty({0}, torch::kFloat64));
+  }
 }
 
 bool ImplicitHydroImpl::keeps_factors() const {
@@ -300,6 +308,7 @@ void ImplicitHydroImpl::build_grid_constants() {
 void ImplicitHydroImpl::reset_status() {
   if (_status.defined()) _status.zero_();
   if (_stage_failed.defined()) _stage_failed.zero_();
+  if (_nf_stats.defined()) _nf_stats.zero_();
 }
 
 void ImplicitHydroImpl::swap_scratch_() {
@@ -362,11 +371,9 @@ torch::Tensor ImplicitHydroImpl::forward_stage(
     TORCH_CHECK(options->test_only_closure_off() == _test_only,
                 "[ImplicitHydro] test_only_closure_off (TEST ONLY) must be set "
                 "before the block is built");
-    // the net-flux solve replaces this stop, and only this stop
-    TORCH_CHECK(false, "[ImplicitHydro] integration/vic-net-flux ",
-                options->net_flux(),
-                ": the net-flux column solve is not implemented yet; set "
-                "vic-net-flux: off to run the present column solve");
+    TORCH_CHECK(!retry.defined(),
+                "[ImplicitHydro] integration/vic-net-flux has no FP64 retry");
+    return forward_net_flux_(du, w, dt, reg, post_dt, base);
   }
   auto eb = phydro->pmb->eb_geometry();
   TORCH_CHECK(eb || phydro->options->grav(),

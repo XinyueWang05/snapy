@@ -83,9 +83,8 @@ class ImplicitOptions:
     @overload
     def net_flux(self) -> str:
         """The net-flux column solve, ``integration/vic-net-flux``: ``"off"``
-        (default), ``"donor"``, ``"flux-recon"`` or ``"recon"``. Not
-        implemented yet: any other value than ``"off"`` stops at the first
-        solve."""
+        (default), ``"donor"``, ``"flux-recon"`` or ``"recon"``. CPU only;
+        a prototype."""
         ...
 
     @overload

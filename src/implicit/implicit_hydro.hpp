@@ -54,8 +54,7 @@ struct ImplicitOptionsImpl {
   ADD_ARG(double, shear_cfl) = 0.0;
   //! integration/vic-net-flux: the net-flux column solve (#454 study, design
   //! A) and its face values where the net flux reverses or the explicit flux
-  //! is almost zero: off, donor, flux-recon or recon. Not implemented yet: a
-  //! configuration that passes check_net_flux stops at its first solve
+  //! is almost zero: off, donor, flux-recon or recon (NetFluxRule)
   ADD_ARG(std::string, net_flux) = "off";
   //! TEST ONLY: run the net-flux solve without the consistent-temperature
   //! closure. No deck key sets it; test code calls it on the options before
@@ -148,6 +147,11 @@ class ImplicitHydroImpl : public torch::nn::Cloneable<ImplicitHydroImpl> {
   torch::Tensor merge_fp64(torch::Tensor const& retry);
   //! fp64_fallbacks counts the retried columns (I.rst section 10(c))
   void count_fp64_columns(torch::Tensor const& retry);
+  //! The net-flux solve (integration/vic-net-flux) replaces the explicit x1
+  //! transfers of the stage, so it needs them: total, the x1 flux total after
+  //! the species limiter and before any later post, and wlr, the states given
+  //! to the Riemann solver ([2, nvar, ...]). Copied; one stage's use.
+  void set_explicit_x1(torch::Tensor const& total, torch::Tensor const& wlr);
   torch::Tensor correction() const { return _corr; }
   torch::Tensor mass_correction() const { return _mass_corr; }
 
@@ -197,6 +201,20 @@ class ImplicitHydroImpl : public torch::nn::Cloneable<ImplicitHydroImpl> {
   void ensure_factors_();
   torch::Tensor _pivot, _z0, _z1;
   bool _factored = false;
+  //! forward_stage of the net-flux solve. With base defined, du is a change
+  //! of the explicit increment (the acoustic filter's): the solve is repeated
+  //! with it and replaces the first one, and the posts and the correction are
+  //! the difference of the two
+  torch::Tensor forward_net_flux_(torch::Tensor du, torch::Tensor const& w,
+                                  StepDt dt, FluxRegister* reg, StepDt post_dt,
+                                  torch::Tensor const& base);
+  //! the stage's explicit x1 transfers and face states (set_explicit_x1), and
+  //! the first solve's explicit increment and net transfers
+  torch::Tensor _nf_total, _nf_wlr, _nf_du0, _nf_net;
+  //! [4] since the last reset_status(): the most repeats of a solve, the
+  //! solves whose donor sides did not settle, the (cell, gas) outflows cut to
+  //! what the cell held, and the ones short before the vertical transfer
+  torch::Tensor _nf_stats;
   //! the block printed the TEST ONLY line (options->test_only_closure_off)
   bool _test_only = false;
 

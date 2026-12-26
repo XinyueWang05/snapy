@@ -74,16 +74,28 @@ ImplicitOptions
                net_flux(value: str) -> ImplicitOptions
 
       Get or set the net-flux column solve, from YAML
-      ``integration/vic-net-flux``. **The solve is not implemented yet**: with
-      any value but ``off`` a supported block is built and then raises at its
-      first solve. ``donor``, ``flux-recon`` and ``recon`` name the face values
-      it will use where the net flux reverses or the explicit flux is almost
-      zero. It requires ``implicit-scheme: 1``, a Cartesian grid with one block
-      in x1, FP64 total-state dynamics, ``ideal-moist`` with gas species only,
-      HLLC, reflecting or driver-filled (``custom``) x1 ends, and
+      ``integration/vic-net-flux``. A prototype, for tests on CPU. One net
+      transfer per face carries the mass of every gas, the heat and the
+      tangential momentum, and replaces the explicit transfer of the stage. A
+      cell cannot lose more of a gas than it holds. The values differ in the
+      composition, enthalpy and tangential velocity of a face:
+
+      - ``donor``: the explicit flux's own, and the donor cell's where the net
+        flux reverses or the explicit flux is almost zero;
+      - ``flux-recon``: the same, with the reconstructed face state instead of
+        the donor cell's;
+      - ``recon``: the reconstructed face state on every face.
+
+      It requires ``implicit-scheme: 1`` with ``type: rk3``, a uniform
+      Cartesian x1 grid with one block in x1, FP64 total-state dynamics,
+      ``ideal-moist`` with gas species of constant heat capacity only, HLLC,
+      reflecting or driver-filled (``custom``) x1 ends, constant gravity as the
+      only forcing, and
       ``dynamics/reconstruct/vertical/consistent-temperature: true`` with
       ``consistent-temperature-umin: 0``. Passive scalars, sedimentation,
-      diffusion, embedded boundaries and graph capture are refused.
+      diffusion, embedded boundaries, graph capture and CUDA blocks are
+      refused. At driver-filled ends the explicit flux is kept, so sound
+      through them is not treated implicitly.
 
       :return: ``"off"`` (default), ``"donor"``, ``"flux-recon"`` or ``"recon"``
       :rtype: str

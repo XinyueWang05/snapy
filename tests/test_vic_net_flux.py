@@ -1,10 +1,10 @@
 """integration/vic-net-flux (#454 study, design A): the key, what it refuses and
-the stop that stands where its column solve will go.
+the decks it runs. test_vic_net_flux_solve.py checks the solve itself.
 
 Every refusal must come from the key: the message names the key and the failed
 setting, and the same deck with the key and the closure off still loads (except
 more than one block in x1, which snapy's column solve itself refuses, at its
-first solve). The supported deck loads and stops at its first solve.
+first solve).
 
 usage: python test_vic_net_flux.py
 """
@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from typing import Dict
 
 import torch
 import yaml
@@ -47,7 +48,6 @@ outputs: []
 """
 
 KEY = "integration/vic-net-flux"
-STOP = "the net-flux column solve is not implemented yet"
 SWITCH = "test_only_closure_off"
 
 
@@ -125,6 +125,18 @@ REFUSED = [
     ("x1-mass-covariance", {"dynamics__x1-mass-covariance": True}, "dynamics/x1-mass-covariance false"),
     ("x1 flux off", {"dynamics__disable-flux-x1": True}, "dynamics/disable-flux-x1 false"),
     ("non-hydrostatic", {"forcing__const-gravity__non-hydrostatic": 0.5}, "forcing/const-gravity/non-hydrostatic 1, got 0.5"),
+    ("rk2", {"integration__type": "rk2"}, "integration/type rk3, got rk2"),
+    ("rk3s4", {"integration__type": "rk3s4"}, "integration/type rk3, got rk3s4"),
+    ("stretched x1", {"geometry__cells__x1rat": 1.05}, "uniform x1 spacing"),
+    ("conversion order", {"dynamics__conversion-order": 4}, "dynamics/conversion-order 2, got 4"),
+    ("coriolis", {"forcing__coriolis": {"omega1": 1.0e-4}}, "no forcing/coriolis"),
+    ("body heat", {"forcing__body-heat": {}}, "const-gravity as the only forcing"),
+    ("bottom heat", {"forcing__bot-heat": {}}, "const-gravity as the only forcing"),
+    ("top cooling", {"forcing__top-cool": {}}, "const-gravity as the only forcing"),
+    ("bottom temperature", {"forcing__relax-bot-temp": {"btemp": 300.0, "tau": 1.0}}, "const-gravity as the only forcing"),
+    ("bottom velocity", {"forcing__relax-bot-velo": {"tau": 1.0}}, "const-gravity as the only forcing"),
+    ("top sponge", {"forcing__top-sponge-lyr": {"tau": 1.0, "width": 1000.0}}, "const-gravity as the only forcing"),
+    ("bottom sponge", {"forcing__bot-sponge-lyr": {"tau": 1.0, "width": 1000.0}}, "const-gravity as the only forcing"),
     ("riemann", {"dynamics__riemann-solver__type": "lmars"}, "dynamics/riemann-solver/type hllc, got lmars"),
     ("diffusion", {"forcing__diffusion": {"nu_iso": 1.0}}, "no forcing/diffusion"),
     ("scalars", {"scalar": {"nvar": 1}}, "no passive scalars (scalar/nvar 0), got 1"),
@@ -195,6 +207,22 @@ def test_refuses_curved_grids():
         print("refused  " + kind + ":", said)
 
 
+def test_refuses_user_forcing():
+    class Nothing(torch.nn.Module):
+        def forward(self, inputs: Dict[str, torch.Tensor], dt: float, stage: int) -> Dict[str, torch.Tensor]:
+            return {"hydro_du": torch.zeros_like(inputs["hydro_u"])}
+
+    with tempfile.NamedTemporaryFile(suffix=".pt") as f:
+        torch.jit.script(Nothing()).save(f.name)
+        mesh, plain = build(deck()), build(off(deck()))
+        for m in (mesh, plain):
+            m.blocks[0].set_user_stage_forcings([f.name])
+    said = message(step, mesh)
+    assert KEY + " requires no user stage forcing" in said, said
+    step(plain)
+    print("refused  user stage forcing:", said)
+
+
 def test_refuses_x1_blocks():
     cfg = deck(distribute={"layout": "cubed", "backend": "gloo", "nb1": 2, "nb2": 1, "nb3": 1, "blocks_per_process": 2})
     said = message(build, cfg)
@@ -246,13 +274,21 @@ def test_closure_guard_without_the_key():
     print("refused  closure with scheme 1, key off:", said)
 
 
-def test_supported_deck_stops_at_its_solve():
+def solves(mesh):
+    """The most repeats of a net-flux solve since the step began: 0, none ran."""
+    return int(dict(mesh.blocks[0].named_buffers())["hydro.icorr.net_flux_stats"][0])
+
+
+def test_supported_decks_run():
+    plain = step(build(off(deck())))
     for value in ("donor", "flux-recon", "recon"):
         cfg = deck(**{"integration__vic-net-flux": value})
         assert options(cfg).block().hydro().icorr().net_flux() == value
-        said = message(step, build(cfg))
-        assert KEY + " " + value in said and STOP in said, said
-    print("stopped :", said)
+        mesh = build(cfg)
+        u = step(mesh)
+        # the key's own solve ran, not the present one
+        assert solves(mesh) > 0 and u.isfinite().all() and not torch.equal(u, plain), value
+    assert not any("net_flux" in name for name, _ in build(off(deck())).blocks[0].named_buffers())
     for name, entries in (
         ("custom ends", {"boundary-condition__external__x1-inner": "custom", "boundary-condition__external__x1-outer": "custom"}),
         ("both closures", {H: True, H + "-umin": 0.0}),
@@ -264,10 +300,11 @@ def test_supported_deck_stops_at_its_solve():
             w = torch.zeros(5, 1, 1, 22, dtype=torch.float64)
             w[0], w[4] = 0.1, 1.0e5
             state = mesh.initialize([{"hydro_w": w}])[0]
-            said = message(mesh.forward, state, 0.1, 0)
+            mesh.forward(state, 0.1, 0)
         else:
-            said = message(step, build(deck(**entries)))
-        assert STOP in said, (name, said)
+            mesh = build(deck(**entries))
+            step(mesh)
+        assert solves(mesh) > 0, name
     # one x1 cell: snapy refuses any column solve there before it starts
     one = deck(**{"geometry__cells__nx1": 1, "geometry__cells__nx2": 16})
     said = message(step, build(one))
@@ -306,15 +343,16 @@ def test_switch_is_not_a_deck_setting():
 
 
 def switched(**entries):
-    """The closure-off block by the explicit call, stopped at its solve."""
+    """The closure-off block by the explicit call, after one stage."""
     opts = options(deck(**{V: False}, **entries))
     opts.block().hydro().icorr().test_only_closure_off(True)
-    return message(step, snapy.Mesh(opts))
+    mesh = snapy.Mesh(opts)
+    return step(mesh), solves(mesh)
 
 
 def test_switch():
-    said = switched()
-    assert STOP in said, said
+    u, ran = switched()
+    assert ran > 0 and u.isfinite().all()
     # the gate stays 0 on this path too, and every other refusal holds
     assert "umin 0, got 0.01" in message(switched_build, {V + "-umin": 0.01})
     assert "type hllc" in message(switched_build, {"dynamics__riemann-solver__type": "lmars"})
@@ -347,9 +385,9 @@ def test_switch_label():
 if __name__ == "__main__":
     torch.set_num_threads(1)
     if "--switched" in sys.argv:
-        assert STOP in switched()
+        switched()
     elif "--plain" in sys.argv:
-        assert STOP in message(step, build(deck()))
+        step(build(deck()))
     else:
         failed = []
         for name, test in list(globals().items()):

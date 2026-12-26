@@ -183,7 +183,7 @@ time-step bound, set an implicit scheme under ``integration``:
       implicit-scheme: 1          # 0 none, 1 vic-partial, 9 vic-full
       implicit-advection-cfl: 1.0 # optional, > 0: advective bound in x1
       shear-cfl: 0.0              # optional, >= 0; 0 switches it off
-      vic-net-flux: off           # net-flux solve; only off is implemented
+      vic-net-flux: off           # net-flux solve (prototype, CPU only)
 
 See :class:`~snapy.ImplicitOptions` for what each key does.
 

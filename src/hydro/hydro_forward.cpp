@@ -524,6 +524,7 @@ torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
   // the settling part of the x1 species flux, for the positivity carry: the
   // species rows of sedimentation's own P1 buffer (R2)
   torch::Tensor fsed1;
+  torch::Tensor net_flux_wlr1;  // integration/vic-net-flux: the x1 face states
 
   // FaceFloor (C.rst 3.7): the faces a floor changed go to the monitor
   auto& monitor = freg.monitor();
@@ -775,6 +776,9 @@ torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
       rho_grav_delta = rho_grav.clone();
       rho_grav += face_gradient(pressure_base1, DIM1);
     }
+
+    // the net-flux column solve reads the same face states
+    if (picorr && picorr->options->net_flux_on()) net_flux_wlr1 = wlr1;
 
     // riemann solver
     if (!options->disable_flux_x1()) {
@@ -1143,6 +1147,10 @@ torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
 
     report_time("Positivity");
   }
+
+  // the net-flux column solve replaces these explicit x1 transfers
+  if (picorr && picorr->options->net_flux_on() && net_flux_wlr1.defined())
+    picorr->set_explicit_x1(_flux1, net_flux_wlr1);
 
   // R-5: limit ends; the Scalar module's dry-mass flux is row IDN of each
   // total now, before the implicit posts enter total(1)
