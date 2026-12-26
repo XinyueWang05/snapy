@@ -187,7 +187,8 @@ TEST(vic_redistribution, dry_only_transport_is_conservative_and_clamped) {
   EXPECT_NEAR(mass_fix[snap::IVX * stride1 + 1], 2., 1.e-12);
   EXPECT_NEAR(mass_fix[snap::IDN * stride1], -0.25, 1.e-12);
   EXPECT_NEAR(mass_fix[snap::IDN * stride1 + 1], 0.25, 1.e-12);
-  EXPECT_EQ(mass_fix[snap::IPR * stride1], 1.);
+  // the mark is the dry mass withheld: 2 asked for, 0.25 sent
+  EXPECT_NEAR(mass_fix[snap::IPR * stride1], 1.75, 1.e-12);
   EXPECT_NEAR(mass_fix[snap::IVZ * stride1 + 1], 0.25, 1.e-12);
   EXPECT_EQ(mass_fix[snap::IPR * stride1 + 1], 0.);
   EXPECT_NEAR(column_integral(du, vol, snap::IDN, stride1, 0, 1),
@@ -226,7 +227,8 @@ TEST(vic_redistribution,
   ASSERT_NEAR(mass_fix[snap::IVX * stride1 + 1], 2., 1.e-12);
   // bound by the upper cell's availability, not by Mf * dryfrac = -1
   EXPECT_NEAR(mass_fix[snap::IVY * stride1 + 1], -0.1, 1.e-12);
-  EXPECT_EQ(mass_fix[snap::IPR * stride1 + 1], 1.);
+  // the mark is the dry mass withheld: 1 asked for, 0.1 sent
+  EXPECT_NEAR(mass_fix[snap::IPR * stride1 + 1], 0.9, 1.e-12);
   EXPECT_EQ(mass_fix[snap::IPR * stride1 + 0], 0.);
 }
 

@@ -85,7 +85,9 @@ void DISPATCH_MACRO vic_backward_substitute(
 //                       [mass/step], consumed by the passive-scalar update
 //   MASS(ICY+n, i)    : the species increment [density/step] that
 //                       vic_redistribute_cell applies
-//   MASS(IPR, i)      : 1 where pass 3a's dry-gas clamp emptied donor cell i
+//   MASS(IPR, i)      : > 0 where pass 3a's dry-gas clamp emptied donor cell i:
+//                       the dry mass it did not let go [mass/step];
+//                       ImplicitHydro keeps it and leaves 1 there
 //   MASS(IVX+(dir+2)%3, i) : the TOTAL (dry + species) mass that face moved
 //                       after the clamps [mass/step], gravity work; dir == 0
 // Assumes the whole column lives on this rank (implicit is nb1 = 1 by
@@ -142,8 +144,8 @@ void DISPATCH_MACRO vic_constituent_column(T* du, T* w, T* mass_fix,
         T avail_dn = (W(IDN, f) * dryfrac_up + DU(IDN, f)) * VOL(f) + inflow;
         if (avail_dn < 0) avail_dn = 0;
         if (q < -avail_dn) {
+          MASS(IPR, f) = -avail_dn - q;
           q = -avail_dn;
-          MASS(IPR, f) = 1;
         }
         inflow = -q;
       } else {
@@ -165,8 +167,8 @@ void DISPATCH_MACRO vic_constituent_column(T* du, T* w, T* mass_fix,
 
     T q = MASS(IVX + (dir + 1) % 3, i + 1);  // limited above if it moves down
     if (q > avail) {
+      MASS(IPR, i) += q - avail;
       q = avail;
-      MASS(IPR, i) = 1;
     }
 
     MASS(IDN, i) -= q / VOL(i);

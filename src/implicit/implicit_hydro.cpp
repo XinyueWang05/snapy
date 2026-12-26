@@ -681,6 +681,10 @@ torch::Tensor ImplicitHydroImpl::forward_stage(
   }
   at::native::vic_stage(du.device().type(), iter,
                         stage(VicStage::redistribute, 0));
+  // the dry-gas clamp: the mass it withheld goes to the floor record, the
+  // buffer keeps the flag
+  auto dry_cut = _mass_corr[IPR].clone();
+  _mass_corr[IPR].copy_(dry_cut > 0.);
 
   if (eb && m == 3) {
     auto vol = volume.index(in3);
@@ -788,10 +792,12 @@ torch::Tensor ImplicitHydroImpl::forward_stage(
   _dry_clamp_step.copy_(dry_next);
   {
     EfStatus::FloorRow row(*phydro->pmb->pefs, phydro->rk_stage + 1);
-    phydro->pmb->pefs->floored(
-        EfStatus::kFloorDryClamp,
-        _mass_corr[IPR].index(phydro->pmb->part(
-            {0, 0, 0}, PartOptions().exterior(false).ndim(3))) > 0.);
+    auto cells =
+        phydro->pmb->part({0, 0, 0}, PartOptions().exterior(false).ndim(3));
+    phydro->pmb->pefs->floored(EfStatus::kFloorDryClamp,
+                               _mass_corr[IPR].index(cells) > 0.,
+                               (dry_cut / volume).index(cells),
+                               /*again=*/true);
   }
   // the step's status: the FP32 (or only) stage's bits; the FP64 stage marks
   // its columns retried and, if they failed again, FP64-failed

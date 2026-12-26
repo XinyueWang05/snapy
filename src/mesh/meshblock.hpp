@@ -450,6 +450,12 @@ class MeshBlockImpl : public torch::nn::Cloneable<MeshBlockImpl> {
   //! the run's floor record, int64 [2, 1 + stages, EfStatus::kNumFloors]:
   //! [0] accepted attempts, [1] rejected ones
   torch::Tensor _floor_totals;
+  //! the same shape in FP64: the largest relative change of any attempt, and
+  //! the sums of the volume-weighted changes (EfStatus::FloorKind)
+  torch::Tensor _floor_size_totals, _floor_amount_totals;
+  //! [2]: the block's mass and |energy| at the start of its first step
+  torch::Tensor _floor_reference;
+  bool _floor_referenced = false;
   //! whether this attempt's record holds anything, from decide_retry's one
   //! host read; unset when that did not run (redo off)
   std::optional<bool> _floored;
@@ -459,6 +465,11 @@ class MeshBlockImpl : public torch::nn::Cloneable<MeshBlockImpl> {
   void close_floor_record(int causes);
   //! the run's record, one line per block, stated also when it is empty
   void report_floor_totals() const;
+  //! "stage 1 w_pressure=3 (max 1.2e-03, sum 4.5e+02 J = 1.1e-08 of the
+  //! block's)"; the input state is "input"
+  std::string floor_text(torch::Tensor const& counts,
+                         torch::Tensor const& sizes,
+                         torch::Tensor const& amounts) const;
   //! S-K4: this block's chemistry adapter (null: none registered)
   std::shared_ptr<ChemistrySource> _chemistry;
   //! K.rst 3.5: the ThermoY prepared for the interior shape (idempotent) and

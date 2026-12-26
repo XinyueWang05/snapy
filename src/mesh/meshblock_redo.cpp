@@ -58,12 +58,20 @@ static void refresh_accepted_primitives(HydroImpl &hydro, Variables const &vars,
   hydro.peos->forward(checked, vars.at("hydro_w"));
 }
 
-// "stage 1 w_pressure=3, stage 3 density=1"; the input state is "input"
-static std::string floor_text(torch::Tensor const& counts) {
+std::string MeshBlockImpl::floor_text(torch::Tensor const& counts,
+                                      torch::Tensor const& sizes,
+                                      torch::Tensor const& amounts) const {
   std::ostringstream os;
+  os << std::scientific << std::setprecision(3);
   // Module::to(dtype) converts the int64 buffers too
   auto c = counts.to(torch::kCPU, torch::kInt64);
   auto a = c.accessor<int64_t, 2>();
+  if (!c.ne(0).any().item<bool>()) return "";
+  auto size = sizes.to(torch::kCPU, torch::kFloat64);
+  auto amount = amounts.to(torch::kCPU, torch::kFloat64);
+  auto ref = _floor_reference.to(torch::kCPU, torch::kFloat64);
+  auto ps = size.accessor<double, 2>(), pa = amount.accessor<double, 2>();
+  auto pr = ref.accessor<double, 1>();
   for (int64_t row = 0; row < c.size(0); ++row) {
     bool first = true;
     for (int f = 0; f < EfStatus::kNumFloors; ++f) {
@@ -77,6 +85,18 @@ static std::string floor_text(torch::Tensor const& counts) {
       }
       first = false;
       os << " " << EfStatus::floor_name(f) << "=" << a[row][f];
+      auto kind = EfStatus::floor_kind(f);
+      if (kind == EfStatus::kUnsized) {
+        os << " (no size)";
+        continue;
+      }
+      bool energy = kind == EfStatus::kByEnergy;
+      double whole = pr[energy ? 1 : 0];
+      os << " (max " << ps[row][f] << ", sum " << pa[row][f]
+         << (energy ? " J" : " kg");
+      if (whole > 0. && std::isfinite(whole))
+        os << " = " << pa[row][f] / whole << " of the block's";
+      os << ")";
     }
   }
   return os.str();
@@ -84,14 +104,20 @@ static std::string floor_text(torch::Tensor const& counts) {
 
 void MeshBlockImpl::close_floor_record(int causes) {
   auto const& counts = pefs->slot(EfStatus::kFloorCounts);
-  _floor_totals[causes ? 1 : 0].add_(counts);
+  auto const& sizes = pefs->slot(EfStatus::kFloorSizes);
+  auto const& amounts = pefs->slot(EfStatus::kFloorAmounts);
+  int kept = causes ? 1 : 0;
+  _floor_totals[kept].add_(counts);
+  _floor_size_totals[kept].copy_(
+      torch::maximum(_floor_size_totals[kept], sizes));
+  _floor_amount_totals[kept].add_(amounts);
   // without decide_retry's read only a host tensor is looked at, so that the
   // log adds no device synchronization; the totals hold the counts anyway
   bool any =
       _floored ? *_floored : counts.is_cpu() && counts.ne(0).any().item<bool>();
   _floored.reset();
   if (!any) return;
-  auto text = floor_text(counts);
+  auto text = floor_text(counts, sizes, amounts);
   if (text.empty()) return;  // another local block's
   std::cout << "[MeshBlock] rank=" << get_rank() << " cycle=" << cycle
             << " attempt=" << pintg->current_redo + 1
@@ -101,8 +127,11 @@ void MeshBlockImpl::close_floor_record(int causes) {
 
 void MeshBlockImpl::report_floor_totals() const {
   if (!_floor_totals.defined()) return;
-  auto accepted = floor_text(_floor_totals[0]);
-  auto rejected = floor_text(_floor_totals[1]);
+  auto text = [&](int kept) {
+    return floor_text(_floor_totals[kept], _floor_size_totals[kept],
+                      _floor_amount_totals[kept]);
+  };
+  auto accepted = text(0), rejected = text(1);
   std::cout << "[MeshBlock] rank=" << get_rank()
             << " floor record of the run, cells: accepted steps: "
             << (accepted.empty() ? "none" : accepted) << "; rejected attempts: "

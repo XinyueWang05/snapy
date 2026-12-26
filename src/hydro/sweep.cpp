@@ -211,12 +211,47 @@ static torch::Tensor static_face_gauge(torch::Tensor const& p0, int axis) {
   return 0.5 * (p0 + below);
 }
 
-void post_face_floors(ReconstructImpl const& recon, RegisterMonitor& monitor) {
+void record_face_sizes(HydroImpl const& hydro, EfStatus::Floor f, int dim,
+                       int64_t lo, torch::Tensor const& mask,
+                       torch::Tensor const& change, torch::Tensor const& cells,
+                       torch::Tensor const& density) {
+  if (!hydro.pmb || !hydro.pmb->pefs || hydro.rk_stage < 0) return;
+  if (mask.is_cpu() && !mask.any().item<bool>()) return;
+  int64_t n = mask.size(mask.dim() - 4 + dim);
+  auto beside = [&](torch::Tensor const& x) {
+    auto a = x.abs();
+    return torch::minimum(a.narrow(dim - 1, lo - 1, n),
+                          a.narrow(dim - 1, lo, n));
+  };
+  auto volume =
+      hydro.pmb->pcoord->cell_volume_as(density).expand_as(density).narrow(
+          dim - 1, lo, n);
+  auto scale = cells.defined() ? beside(cells) : torch::ones_like(volume);
+  auto weight = cells.defined() ? volume : volume * beside(density);
+  hydro.pmb->pefs->floor_sizes(f, hydro.rk_stage + 1, mask, mask, change, scale,
+                               weight);
+}
+
+void post_face_floors(ReconstructImpl const& recon, RegisterMonitor& monitor,
+                      int dim, torch::Tensor const& density,
+                      torch::Tensor const& pressure) {
   // one mask per floor that ran: the monitor reduces the stage's masks
   // together at its flush
   static char const* const names[] = {"face_floor.rho", "face_floor.p",
                                       "face_floor.species"};
-  for (auto const& [row, mask] : recon.floored) monitor.count(names[row], mask);
+  int64_t lo = recon.pinterp1->stencils() / 2 + 1;  // il of the forward
+  for (auto const& [row, mask, change] : recon.floored) {
+    monitor.count(names[row], mask);
+    record_face_sizes(*recon.phydro,
+                      row == 0   ? EfStatus::kFloorFaceDensity
+                      : row == 1 ? EfStatus::kFloorFacePressure
+                                 : EfStatus::kFloorFaceSpecies,
+                      dim, lo, mask, change,
+                      row == 0   ? density
+                      : row == 1 ? pressure
+                                 : torch::Tensor(),
+                      density);
+  }
 }
 
 void post_riemann_events(RiemannSolverImpl const& solver,
@@ -250,7 +285,8 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
   auto const& in = conv ? conv->horizontal_input(w) : w;
   if (!hydro.fp32() || !perturb) {
     auto lr = recon->forward(in, dim);
-    post_face_floors(*recon, monitor);
+    post_face_floors(*recon, monitor, dim, in[IDN],
+                     in.size(0) > IPR ? in[IPR] : torch::Tensor());
     return lr;
   }
   // The gauge: the midrange of pressure0 along the sweep. The mean is a
@@ -264,7 +300,7 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
   auto input = in.to(torch::kFloat32);
   input[IPR].copy_((perturb->pressure0 - gauge) + perturb->pressure_delta);
   auto lr = recon->forward(input, dim, false);
-  post_face_floors(*recon, monitor);
+  post_face_floors(*recon, monitor, dim, in[IDN], {});
   // FaceFloor on the FP32 split path: the total face states this path
   // floors itself, on the faces the reconstruction computes (counted with
   // dynamics/face-event-counts only)
@@ -279,8 +315,14 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
     if (x.scalar_type() == torch::kFloat32 && static_cast<float>(floor) < floor)
       floor = std::nextafter(static_cast<float>(floor),
                              std::numeric_limits<float>::infinity());
-    monitor.count(
-        name, (x < floor).narrow(axis, il, std::min<int64_t>(iu + 2, n) - il));
+    int64_t nf = std::min<int64_t>(iu + 2, n) - il;
+    auto mask = (x < floor).narrow(axis, il, nf);
+    monitor.count(name, mask);
+    bool rho = std::string(name) == "face_floor.rho";
+    record_face_sizes(
+        hydro, rho ? EfStatus::kFloorFaceDensity : EfStatus::kFloorFacePressure,
+        dim, il, mask, (floor - x).narrow(axis, il, nf),
+        rho ? in[IDN] : perturb->pressure0 + perturb->pressure_delta, in[IDN]);
   };
   // Horizontal Cartesian sweeps need FP64 only for pressure cancellation.
   // On the sphere, only total pressure travels separately to the adjacent

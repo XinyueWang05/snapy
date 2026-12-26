@@ -339,7 +339,16 @@ void EquationOfStateImpl::apply_conserved_limiter_(torch::Tensor const& cons,
   auto nan = torch::isnan(cons);
   bool rec = status.floors_armed();
   if (mark) status.mark(1, nan.index(interior).any());
-  if (rec) status.floored(EfStatus::kFloorNan, nan.index(interior).any(0));
+  // a cell that held a NaN has no size in any column of this call
+  torch::Tensor nan_cell;
+  if (rec) {
+    nan_cell = nan.index(interior).any(0);
+    status.floored(EfStatus::kFloorNan, nan_cell, {}, /*again=*/true);
+  }
+  auto sized = [&](torch::Tensor const& change) {
+    return torch::where(nan_cell, std::numeric_limits<double>::infinity(),
+                        change);
+  };
   cons.masked_fill_(nan, 0.);
   auto dens_energy = [&] {  // density only where the EOS has no energy row
     auto u = cons.index(interior);
@@ -386,12 +395,18 @@ void EquationOfStateImpl::apply_conserved_limiter_(torch::Tensor const& cons,
     if (dep) tot.narrow(0, 0, ICY).copy_(cons.narrow(0, 0, ICY));
   }
   if (before.defined()) {
-    auto raised = dens_energy().ne(before);
+    auto now = dens_energy();
+    auto raised = now.ne(before);
     if (mark) status.mark(0, raised.any());
     if (rec) {
       bool energy = nvar() > IPR;
-      status.floored(EfStatus::kFloorDensity, energy ? raised[0] : raised);
-      if (energy) status.floored(EfStatus::kFloorTemperature, raised[1]);
+      // the stored rows' own difference: an anomaly's reference cancels
+      auto change = now - before;
+      status.floored(EfStatus::kFloorDensity, energy ? raised[0] : raised,
+                     sized(energy ? change[0] : change), /*again=*/true);
+      if (energy)
+        status.floored(EfStatus::kFloorTemperature, raised[1], sized(change[1]),
+                       /*again=*/true);
     }
   }
 
@@ -507,9 +522,12 @@ void EquationOfStateImpl::apply_conserved_limiter_(torch::Tensor const& cons,
       if (mark) status.mark(0, deficit.any());
       if (rec) {
         auto cell = deficit.any(0);
-        status.floored(EfStatus::kFloorSpecies, cell);
+        // the cell's deficits, summed over its negative species
+        auto change = sized(-species_before.clamp_max(0.).sum(0));
+        status.floored(EfStatus::kFloorSpecies, cell, change, /*again=*/true);
         status.floored(EfStatus::kFloorRoundoff,
-                       (species_before < 0.).any(0) & ~cell);
+                       (species_before < 0.).any(0) & ~cell, change,
+                       /*again=*/true);
       }
     }
     if (dep) {  // write back only the cells a repair changed, cast once
@@ -528,10 +546,19 @@ void EquationOfStateImpl::apply_primitive_limiter_(torch::Tensor const& prim) {
   auto& status = ef_status();
   auto nan = torch::isnan(prim);
   bool rec = status.floors_armed();
+  torch::Tensor nan_cell;  // as in the conserved limiter: no size there
+  if (rec) {
+    auto interior = phydro->pmb->part({0, 0, 0}, PartOptions().exterior(false));
+    nan_cell = nan.index(interior).any(0);
+  }
+  auto sized = [&](torch::Tensor const& change) {
+    return torch::where(nan_cell, std::numeric_limits<double>::infinity(),
+                        change);
+  };
   if (status.marks_armed()) {  // floors on a prim are floor_hit's to judge
     auto interior = phydro->pmb->part({0, 0, 0}, PartOptions().exterior(false));
     status.mark(1, nan.index(interior).any());
-    if (rec) status.floored(EfStatus::kFloorNan, nan.index(interior).any(0));
+    if (rec) status.floored(EfStatus::kFloorNan, nan_cell, {});
   }
   prim.masked_fill_(nan, 0.);
   // the floor record counts them all the same: a primitive floor that acts
@@ -540,7 +567,8 @@ void EquationOfStateImpl::apply_primitive_limiter_(torch::Tensor const& prim) {
     if (!rec) return;
     auto interior =
         phydro->pmb->part({0, 0, 0}, PartOptions().exterior(false).ndim(3));
-    status.floored(f, prim[row].index(interior) < floor);
+    auto x = prim[row].index(interior);
+    status.floored(f, x < floor, sized(floor - x));
   };
   below(EfStatus::kFloorWDensity, IDN, options->density_floor());
   prim[IDN].clamp_min_(options->density_floor());
@@ -557,8 +585,11 @@ void EquationOfStateImpl::apply_primitive_limiter_(torch::Tensor const& prim) {
       status.mark(0, negative.any());
       if (rec) {
         auto cell = negative.any(0);
-        status.floored(EfStatus::kFloorWSpecies, cell);
-        status.floored(EfStatus::kFloorRoundoff, (y < 0.).any(0) & ~cell);
+        auto change = -y.clamp_max(0.).sum(0);
+        status.floored(EfStatus::kFloorWSpecies, cell, sized(change));
+        // that column is a density's: the fraction times the cell's density
+        status.floored(EfStatus::kFloorRoundoff, (y < 0.).any(0) & ~cell,
+                       sized(change * prim.index(interior)[IDN]));
       }
     }
     prim.narrow(0, ICY, ny).clamp_min_(0.);

@@ -180,8 +180,13 @@ class ReconstructImpl : public torch::nn::Cloneable<ReconstructImpl> {
   //! the reconstruction computes, true where the floor changed the face;
   //! the monitor reduces the stage's masks together (V3 S4). Only a floor
   //! that ran posts a pair, so a forward with the floors off launches
-  //! nothing for the census. Empty without a parent Hydro.
-  std::vector<std::pair<int, torch::Tensor>> floored;
+  //! nothing for the census. Empty without a parent Hydro. change: how far
+  //! the floor moved the face, read where mask is true; the species' sum.
+  struct FaceFloor {
+    int row;
+    torch::Tensor mask, change;
+  };
+  std::vector<FaceFloor> floored;
 };
 
 TORCH_MODULE(Reconstruct);

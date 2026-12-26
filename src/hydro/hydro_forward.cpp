@@ -750,7 +750,8 @@ torch::Tensor HydroImpl::forward_into(StepDt dt, torch::Tensor u,
       } else {
         auto input = wx1.is_same(w) ? face_w : wx1.to(face_w.scalar_type());
         wtmp = precon1->forward(input, DIM1);
-        post_face_floors(*precon1, monitor);
+        post_face_floors(*precon1, monitor, DIM1, input[IDN],
+                         input.size(0) > IPR ? input[IPR] : torch::Tensor());
       }
       if (grav1) {
         if (phys_x1inner) _revise_x1inner_lr(wtmp[ILT], wtmp[IRT]);

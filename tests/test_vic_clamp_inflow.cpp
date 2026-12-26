@@ -55,6 +55,7 @@ struct Column {
                                             delta.data(), vol.data(), kCell, 0,
                                             ny, kStride1, kStride2);
   }
+  // > 0 where the dry-gas clamp acted: the mass it withheld
   double mark(int i) const { return mass[snap::IPR * kStride1 + i]; }
   double face(int f) const { return mass[(snap::IVX + 1) * kStride1 + f]; }
   double total(int f) const { return mass[(snap::IVX + 2) * kStride1 + f]; }
@@ -86,7 +87,7 @@ TEST(vic_clamp_inflow, real_shortfall_still_marks) {
       0.3, 0.2, -0.5};  // inflow 0.5 covers only 0.1 of the 0.3 request
   c.set(explicit_du, phi);
   c.run();
-  EXPECT_EQ(c.mark(1), 1.);
+  EXPECT_NEAR(c.mark(1), 0.2, 1e-12);  // the 0.3 asked for less the 0.1 sent
   EXPECT_EQ(c.mark(0), 0.);
   EXPECT_EQ(c.mark(2), 0.);
   EXPECT_NEAR(c.face(1), -0.1, 1e-12);
@@ -100,7 +101,7 @@ TEST(vic_clamp_inflow, upward_outflow_limited_as_before) {
                              0.};  // the solve asks cell 0 to send 0.3 up
   c.set(explicit_du, phi);
   c.run();
-  EXPECT_EQ(c.mark(0), 1.);
+  EXPECT_NEAR(c.mark(0), 0.2, 1e-12);  // the 0.3 asked for less the 0.1 sent
   EXPECT_EQ(c.mark(1), 0.);
   EXPECT_NEAR(c.face(1), 0.1, 1e-12);
   EXPECT_NEAR(c.face(2), 0.0, 1e-12);

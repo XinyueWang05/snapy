@@ -210,6 +210,29 @@ the run's accepted steps ``[0]`` and rejected attempts ``[1]``. The columns:
   faces, not cells, in all directions. Zero unless ``dynamics.face-event-counts``
   is ``true``.
 
+The size of each change is kept beside the counts, in FP64 tables of the same
+shapes: ``floor_sizes`` and, over the run, ``floor_size_totals`` hold the largest
+change of one cell or face relative to a scale of that cell or face;
+``floor_amounts`` and ``floor_amount_totals`` hold the sum of the changes, each
+times its cell's volume. The scale is never the repaired value:
+
+- columns 1, 3, 4, 5, 8 and 9, a density: the cell's total density at the start
+  of the step, ``|dry| + sum |species|``. A cell's negative species are added up;
+- columns 2 and 6, an energy density or a pressure: the cell's total energy
+  density ``|E|`` at the start of the step;
+- columns 7 and 12, a mass fraction: 1;
+- columns 10 and 11, a face: the smaller magnitude of the same quantity in the
+  two cells beside it.
+
+A size is infinite where the scale is zero or not finite, where the change is
+not finite, and in every cell that held a NaN; it is never NaN, and it is above
+zero wherever the count is. The sums are in kg, or in J for columns 2, 6 and 11,
+and are printed also as a fraction of ``floor_reference``, the block's mass and
+``|E|`` at the start of its first step. They add up every stage's change without
+the Runge-Kutta weights. A face floor changes a flux and adds nothing to a cell:
+its sum weights each face with the volume of the cell above it, a mass fraction
+also with the smaller density beside it.
+
 A cell counts once per state and column. An attempt with a count prints one line
 that says ``accepted`` or ``rejected``; an attempt without one prints nothing.
 ``finalize`` prints the run's sums, ``none`` included. On CUDA with

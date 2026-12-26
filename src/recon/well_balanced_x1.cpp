@@ -115,7 +115,7 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
   auto wtmp = recon.forward(
       policy->fp32() ? policy->cast(Quantity::kFlux, wx1) : wx1, DIM1,
       /*floor=*/false);
-  post_face_floors(recon, monitor);
+  post_face_floors(recon, monitor, DIM1, density, {});
 
   if (!narrow_input) {
     wx1[IPR].copy_(pressure);
@@ -183,6 +183,12 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
   if (counts) {
     monitor.count("face_floor.p", fallback(okl));
     monitor.count("face_floor.p", fallback(okr));
+    auto cells = split ? pressure0 + pressure_delta : pressure;
+    for (auto const& [ok, p] : {std::pair{okl, pl}, {okr, pr}})
+      record_face_sizes(*recon.phydro, EfStatus::kFloorFacePressure, DIM1, is,
+                        fallback(ok),
+                        (psf_lo - p).abs().narrow(-1, is, iu + 2 - is), cells,
+                        density);
   }
   if (split) {
     wtmp[ILT][IPR].copy_(torch::where(
@@ -208,6 +214,13 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
   auto n1 = density.size(-1);
   auto rho_below =
       torch::cat({density.narrow(-1, 0, 1), density.narrow(-1, 0, n1 - 1)}, -1);
+  if (counts)
+    for (auto const& [ok, r, put] :
+         {std::tuple{dkl, dl, rho_below}, {dkr, dr, density}})
+      record_face_sizes(*recon.phydro, EfStatus::kFloorFaceDensity, DIM1, is,
+                        fallback(ok),
+                        (put - r).abs().narrow(-1, is, iu + 2 - is), density,
+                        density);
   wtmp[ILT][IDN].copy_(torch::where(dkl, dl, rho_below));
   wtmp[IRT][IDN].copy_(torch::where(dkr, dr, density));
   // consistent-temperature closure on the restored faces: FP64 state only

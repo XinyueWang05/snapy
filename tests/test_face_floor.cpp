@@ -126,7 +126,7 @@ void floor_counts_equal_the_faces_changed(torch::Device device,
   auto out = recon->forward(w, kX1);
   // the one counting path: the sweep's post of the masks, the monitor's sum
   auto& mon = block->phydro->flux_register().monitor();
-  post_face_floors(*recon, mon);
+  post_face_floors(*recon, mon, kX1, w[IDN], w[IPR]);
   mon.flush_counts();
   auto n = [&](char const* name) {
     return mon.counters[mon.counter_index(name)].item<int64_t>();

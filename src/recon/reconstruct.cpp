@@ -270,8 +270,16 @@ torch::Tensor ReconstructImpl::forward(torch::Tensor w, int dim, bool floor) {
   if (!eos->limiter() || (!floor && nvar <= ICY)) return result;
   // The monitor counts changes only on faces il..iu+1. The full state,
   // including repeated ghost faces, receives the same floors.
+  const bool counts = phydro->options->face_event_counts();
+  // the faces before their floors, kept for the size of the change only
+  auto raw = counts ? result.slice(dim + 1, il, iu + 2).clone()
+                    : torch::Tensor();
   auto record = [&](int row, const torch::Tensor& mask) {
-    floored.emplace_back(row, mask.slice(dim, il, iu + 2));
+    auto change =
+        row == 0   ? eos->density_floor() - raw.select(1, IDN)
+        : row == 1 ? eos->pressure_floor() - raw.select(1, IPR)
+                   : -raw.narrow(1, ICY, nvar - ICY).clamp_max(0.).sum(1);
+    floored.push_back({row, mask.slice(dim, il, iu + 2), change});
   };
   // A positive bound can round to zero in the face dtype. Keep ATen's
   // backend-specific signed-zero behavior in that case.
@@ -281,7 +289,6 @@ torch::Tensor ReconstructImpl::forward(torch::Tensor w, int dim, bool floor) {
              static_cast<float>(x) > 0.f;
     return x > 0.;
   };
-  const bool counts = phydro->options->face_event_counts();
   if (counts && result.numel() <= std::numeric_limits<int>::max() &&
       (w.is_cpu() || w.is_cuda()) &&
       (!floor || (positive_bound(eos->density_floor()) &&

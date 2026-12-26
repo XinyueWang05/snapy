@@ -70,6 +70,11 @@ def case(scheme, steps, sediment=True):
                 "hydro.lim_flux",
                 "hydro.icorr.clamp_residual",
                 "hydro.icorr.dry_clamp_step",
+                "floor_sizes",
+                "floor_amounts",
+                "floor_size_totals",
+                "floor_amount_totals",
+                "floor_reference",
             }
             unexpected = [
                 n

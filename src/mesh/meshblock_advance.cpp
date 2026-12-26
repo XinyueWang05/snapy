@@ -210,6 +210,19 @@ void MeshBlockImpl::stage_advance(Variables& vars, StepDt dt, int stage) {
     phydro->peos->reset_limiter_marks(hydro_u);
     pefs->reset_floors(hydro_u[IDN].index(
         part({0, 0, 0}, PartOptions().exterior(false).ndim(3))));
+    // the floors' scales come from the step's start, before any floor
+    pefs->floor_scales(phydro->total_u(hydro_u).index(
+                           part({0, 0, 0}, PartOptions().exterior(false))),
+                       pcoord->cell_volume_as(hydro_u).index(part(
+                           {0, 0, 0}, PartOptions().exterior(false).ndim(3))),
+                       IPR, ICY);
+    if (!_floor_referenced) {
+      auto const& at = pefs->slot(EfStatus::kFloorScale);
+      _floor_reference.copy_((at.narrow(0, 0, 2) * at[2])
+                                 .flatten(1)
+                                 .sum({1}, false, torch::kFloat64));
+      _floor_referenced = true;
+    }
     // K2 (K.rst 3.2): the device counter is zeroed in place, no host read;
     // a failure counted before the step is not its own
     if (auto pthermo = thermo()) pthermo->reset_failures();
@@ -335,11 +348,16 @@ void MeshBlockImpl::stage_forcing(Variables& vars, StepDt dt, int stage) {
     auto floor = torch::minimum(species_base, -phydro->species_total(hydro_u));
     {
       EfStatus::FloorRow row(*pefs, stage + 1);
-      if (pefs->floors_armed())
+      if (pefs->floors_armed()) {
+        // what the cut withholds, summed over the species it binds
+        auto cut =
+            (floor - du).index(part({0, 0, 0}, PartOptions().exterior(false)));
         pefs->floored(EfStatus::kFloorForcing,
                       (du < floor)
                           .index(part({0, 0, 0}, PartOptions().exterior(false)))
-                          .any(0));
+                          .any(0),
+                      cut.clamp_min(0.).sum(0), /*again=*/true);
+      }
     }
     // only the binding cells are rewritten (signed zeros stay as they are)
     du.copy_(torch::where(du < floor, floor, du));
@@ -423,9 +441,16 @@ void MeshBlockImpl::record_face_floors(int row) {
       {EfStatus::kFloorFaceDensity, "face_floor.rho"},
       {EfStatus::kFloorFacePressure, "face_floor.p"},
       {EfStatus::kFloorFaceSpecies, "face_floor.species"}};
-  for (auto const& [f, name] : faces)
+  auto& sizes = pefs->slot(EfStatus::kFloorSizes);
+  auto& amounts = pefs->slot(EfStatus::kFloorAmounts);
+  for (auto const& [f, name] : faces) {
     counts[row][f].copy_(mon.counters[mon.counter_index(name)] -
                          counts.select(1, f).narrow(0, 0, row).sum());
+    // a counted face whose path gave no size: unbounded, not zero
+    auto lost = counts[row][f].gt(0) & sizes[row][f].le(0.);
+    sizes[row][f].masked_fill_(lost, std::numeric_limits<double>::infinity());
+    amounts[row][f].masked_fill_(lost, std::numeric_limits<double>::infinity());
+  }
 }
 
 void MeshBlockImpl::stage_combine(Variables& vars, StepDt dt, int stage) {

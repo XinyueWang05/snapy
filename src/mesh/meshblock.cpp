@@ -248,6 +248,22 @@ void MeshBlockImpl::reset() {
   _floor_totals = register_buffer(
       "floor_totals",
       torch::zeros({2, nstate, EfStatus::kNumFloors}, torch::kInt64));
+  // how far the floors moved the state: the largest relative change and the
+  // volume-weighted sum, and the mass and energy the sums are stated against
+  for (auto [slot, name] : {std::pair{EfStatus::kFloorSizes, "floor_sizes"},
+                            {EfStatus::kFloorAmounts, "floor_amounts"}})
+    register_buffer(
+        name, pefs->bind(slot, torch::zeros({nstate, EfStatus::kNumFloors},
+                                            torch::kFloat64)));
+  _floor_size_totals = register_buffer(
+      "floor_size_totals",
+      torch::zeros({2, nstate, EfStatus::kNumFloors}, torch::kFloat64));
+  _floor_amount_totals = register_buffer(
+      "floor_amount_totals",
+      torch::zeros({2, nstate, EfStatus::kNumFloors}, torch::kFloat64));
+  _floor_reference =
+      register_buffer("floor_reference", torch::zeros({2}, torch::kFloat64));
+  _floor_referenced = false;
   for (auto &output_type : output_types) output_type->bind(this);
   // V3 S4: the monitor's per-stage amount slots, sized for the integrator
   // before the executor's save list is taken

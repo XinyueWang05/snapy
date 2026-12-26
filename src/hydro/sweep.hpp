@@ -12,6 +12,8 @@
 // snap
 #include <snap/snap.h>
 
+#include <snap/eos/ef_status.hpp>
+
 namespace snap {
 
 class HydroImpl;
@@ -56,8 +58,22 @@ struct FaceDir {
   bool disabled;  // disable-flux-x<n>
 };
 
-//! FaceFloor (C.rst 3.7): the faces the reconstruction's floors changed
-void post_face_floors(ReconstructImpl const& recon, RegisterMonitor& monitor);
+//! FaceFloor (C.rst 3.7): the faces the reconstruction's floors changed, and
+//! for the floor record how far. density, pressure: the cells' totals the
+//! faces were reconstructed from along dim (record_face_sizes)
+void post_face_floors(ReconstructImpl const& recon, RegisterMonitor& monitor,
+                      int dim, torch::Tensor const& density,
+                      torch::Tensor const& pressure);
+//! the sizes of a face floor into the running stage's row of the floor record
+//! (dynamics/face-event-counts). mask, change: [nc3, nc2, nc1], or both sides
+//! [2, nc3, nc2, nc1], narrowed along dim to the faces from lo on. cells: the
+//! scale's row, the smaller magnitude beside the face (undefined: 1, for a
+//! mass fraction). The sums weight a face with the volume of the cell above
+//! it, a mass fraction also with the smaller density beside it.
+void record_face_sizes(HydroImpl const& hydro, EfStatus::Floor f, int dim,
+                       int64_t lo, torch::Tensor const& mask,
+                       torch::Tensor const& change, torch::Tensor const& cells,
+                       torch::Tensor const& density);
 //! C5: the solver's events of its last solve (riemann.pstar_clamp,
 //! riemann.llf)
 void post_riemann_events(RiemannSolverImpl const& solver,
