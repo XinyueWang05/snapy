@@ -80,6 +80,9 @@ void check_net_flux(MeshBlockImpl const &pmb, HydroOptionsImpl const &hydro) {
           block.coord()->type(),
           ": non-Cartesian grids and face areas that vary with height are not "
           "derived");
+  require(block.layout()->device() != "cuda",
+          "a CPU block (a distribute/backend on CPU): the solve has no CUDA "
+          "kernel yet");
   require(uniform(block.coord()->x1f_interior()),
           "uniform x1 spacing (no stretched geometry/x1f): only uniform cells "
           "are tested");
@@ -98,14 +101,26 @@ void check_net_flux(MeshBlockImpl const &pmb, HydroOptionsImpl const &hydro) {
   require(!hydro.anomaly(), "dynamics/anomaly false");
   require(!hydro.x1_mass_covariance(), "dynamics/x1-mass-covariance false");
   require(!hydro.disable_flux_x1(), "dynamics/disable-flux-x1 false");
+  require(!hydro.disable_flux_x2(), "dynamics/disable-flux-x2 false");
+  require(!hydro.disable_flux_x3(), "dynamics/disable-flux-x3 false");
+  require(hydro.flux_covariance(), "dynamics/flux-covariance true");
+  require(hydro.wb_wall_clamp(), "dynamics/wb-wall-clamp true");
+  require(!hydro.level_set_velocity(), "dynamics/level-set-velocity false");
+  for (auto const &[r, name] :
+       {std::pair{hydro.recon1(), "vertical"}, {hydro.recon23(), "horizontal"}})
+    require(!r || r->interp()->type() == "weno5", "dynamics/reconstruct/", name,
+            "/type weno5, got ", r ? r->interp()->type() : "");
   require(hydro.conversion_order() == 2, "dynamics/conversion-order 2, got ",
           hydro.conversion_order());
   require(hydro.conserve_axial_momentum() == "off",
           "dynamics/conserve-axial-momentum off, got ",
           hydro.conserve_axial_momentum());
-  require(!hydro.grav() || hydro.grav()->non_hydrostatic() == 1.,
+  require(bool(hydro.grav()), "forcing/const-gravity (grav1 may be 0)");
+  require(hydro.grav()->non_hydrostatic() == 1.,
           "forcing/const-gravity/non-hydrostatic 1, got ",
-          hydro.grav() ? hydro.grav()->non_hydrostatic() : 1.);
+          hydro.grav()->non_hydrostatic());
+  require(hydro.grav()->grav2() == 0. && hydro.grav()->grav3() == 0.,
+          "gravity along x1 only (forcing/const-gravity grav2 and grav3 0)");
 
   //// ---- physics the solve does not carry ---- ////
   require(hydro.eos()->type() == "ideal-moist",
@@ -148,6 +163,13 @@ void check_net_flux(MeshBlockImpl const &pmb, HydroOptionsImpl const &hydro) {
     }
   }
 
+  // the ends across the columns: periodic ones, like block seams, are null
+  char const *side[] = {"x2-inner", "x2-outer", "x3-inner", "x3-outer"};
+  for (int f = 2; f < std::min<int>(block.bfuncs().size(), 6); ++f)
+    require(!block.bfuncs()[f] || is_reflecting(block.bfuncs()[f]),
+            "boundary-condition/external/", side[f - 2],
+            " periodic or reflecting");
+
   //// ---- the face closure, at gate 0 ---- ////
   std::string const vertical =
       "dynamics/reconstruct/vertical/consistent-temperature";
@@ -172,7 +194,8 @@ void check_net_flux(MeshBlockImpl const &pmb, HydroOptionsImpl const &hydro) {
   require(!on(hydro.recon23()) || gate(hydro.recon23()) == 0.,
           "dynamics/reconstruct/horizontal/consistent-temperature-umin 0, got ",
           gate(hydro.recon23()));
-  // one x1 cell is snapy's own refusal, at the first solve
+  // one x1 cell is snapy's own refusal, at the first solve; fewer cells than
+  // ghosts (3 with weno5) is its own too, so the check below is a guard
   int nx1 = block.coord()->nx1();
   require(nx1 == 1 || nx1 >= 3, "geometry/cells/nx1 of 3 or more, got ", nx1);
 }

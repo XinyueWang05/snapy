@@ -147,6 +147,19 @@ REFUSED = [
     ("inner end", {"boundary-condition__external__x1-inner": "outflow"}, "boundary-condition/external/x1-inner reflecting or custom"),
     ("outer end", {"boundary-condition__external__x1-outer": "outflow"}, "boundary-condition/external/x1-outer reflecting or custom"),
     ("periodic ends", {"boundary-condition__external__x1-inner": "periodic", "boundary-condition__external__x1-outer": "periodic"}, "boundary-condition/external/x1-inner reflecting or custom"),
+    ("no gravity", {"forcing__const-gravity": None}, "forcing/const-gravity"),
+    ("gravity in x2", {"forcing__const-gravity__grav2": -1.0}, "gravity along x1 only"),
+    ("gravity in x3", {"forcing__const-gravity__grav3": -1.0}, "gravity along x1 only"),
+    ("x2 flux off", {"dynamics__disable-flux-x2": True}, "dynamics/disable-flux-x2 false"),
+    ("x3 flux off", {"dynamics__disable-flux-x3": True}, "dynamics/disable-flux-x3 false"),
+    ("flux covariance off", {"dynamics__flux-covariance": False}, "dynamics/flux-covariance true"),
+    ("wall clamp off", {"dynamics__wb-wall-clamp": False}, "dynamics/wb-wall-clamp true"),
+    ("level-set velocity", {"dynamics__level-set-velocity": True}, "dynamics/level-set-velocity false"),
+    ("axial momentum", {"dynamics__conserve-axial-momentum": "transport"}, "dynamics/conserve-axial-momentum off, got transport"),
+    ("vertical reconstruction", {"dynamics__reconstruct__vertical__type": "plm"}, "dynamics/reconstruct/vertical/type weno5, got plm"),
+    ("horizontal reconstruction", {"dynamics__reconstruct__horizontal__type": "plm"}, "dynamics/reconstruct/horizontal/type weno5, got plm"),
+    ("x2 ends", {"boundary-condition__external__x2-inner": "outflow", "boundary-condition__external__x2-outer": "outflow", "geometry__cells__nx2": 16}, "boundary-condition/external/x2-inner periodic or reflecting"),
+    ("x3 ends", {"boundary-condition__external__x3-inner": "outflow", "boundary-condition__external__x3-outer": "outflow", "geometry__cells__nx3": 16}, "boundary-condition/external/x3-inner periodic or reflecting"),
     ("closure off", {V: False}, "vertical/consistent-temperature true"),
     ("closure absent", {V: None}, "vertical/consistent-temperature true"),
     ("gate", {V + "-umin": 0.01}, "vertical/consistent-temperature-umin 0, got 0.01"),
@@ -157,13 +170,20 @@ REFUSED = [
 ]
 
 
-def test_refusals():
-    for name, entries, setting in REFUSED:
+def refusal(name, entries, setting):
+    def test():
         cfg = deck(**entries)
         said = message(build, cfg)
         assert KEY + " requires" in said and setting in said, (name, said)
         build(off(cfg))
         print(f"refused  {name}: {said}")
+
+    return test
+
+
+# one test per setting
+for row in REFUSED:
+    globals()["test_refuses_" + re.sub("[^a-z0-9]+", "_", row[0].lower())] = refusal(*row)
 
 
 def test_refuses_perturbation():
@@ -218,12 +238,41 @@ def test_refuses_user_forcing():
     with tempfile.NamedTemporaryFile(suffix=".pt") as f:
         torch.jit.script(Nothing()).save(f.name)
         mesh, plain = build(deck()), build(off(deck()))
-        for m in (mesh, plain):
-            m.blocks[0].set_user_stage_forcings([f.name])
-    said = message(step, mesh)
-    assert KEY + " requires no user stage forcing" in said, said
+        plain.blocks[0].set_user_stage_forcings([f.name])
+        said = message(mesh.blocks[0].set_user_stage_forcings, [f.name])
+        assert KEY + " requires no user stage forcing" in said, said
+        # attached first, the key turned on afterwards: at the solve
+        plain.blocks[0].options.hydro().icorr().net_flux("donor")
+        assert KEY + " requires" in message(step, plain)
+        plain.blocks[0].options.hydro().icorr().net_flux("off")
     step(plain)
     print("refused  user stage forcing:", said)
+
+
+def test_refuses_cuda_block():
+    # refused before the move, so a CPU build shows it too
+    said = message(build(deck()).blocks[0].to, torch.device("cuda"))
+    assert KEY + " requires a CPU block" in said, said
+    print("refused  move to CUDA:", said)
+    opts = options(deck())
+    opts.block().layout().device("cuda")  # as a CUDA backend sets it
+    said = message(snapy.Mesh, opts)
+    assert KEY + " requires a CPU block" in said, said
+    print("refused  CUDA block:", said)
+    build(deck()).blocks[0].to(torch.device("cpu"))
+
+
+def test_refuses_chemistry():
+    import kintera
+
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
+        yaml.safe_dump({k: yaml.safe_load(DECK)[k] for k in ("reference-state", "species")}, f)
+        f.flush()
+        kinetics = kintera.KineticsOptions.from_yaml(f.name)
+    said = message(build(deck()).blocks[0].set_chemistry, kinetics)
+    assert KEY + " requires no chemistry" in said, said
+    build(off(deck())).blocks[0].set_chemistry(kinetics)
+    print("refused  chemistry:", said)
 
 
 def test_refuses_x1_blocks():
@@ -236,7 +285,7 @@ def test_refuses_x1_blocks():
 def test_refuses_embedded_boundary():
     # snapy's own requirements for a cut cell with a column solve
     plain = {"dynamics__flux-covariance": False, "dynamics__eb-background-temperature": 300.0}
-    block = build(deck(**plain)).blocks[0]
+    block = build(deck()).blocks[0]
     x, y, z = [block.module("coord").buffer(f"x{d}f") for d in (1, 2, 3)]
     phi = (x - 1250.0).expand(z.numel(), y.numel(), -1)
     g = snapy.EmbeddedBoundaryGeometry.from_level_set(phi, x, y, z)
@@ -296,6 +345,7 @@ def test_supported_decks_run():
         ("custom ends", {"boundary-condition__external__x1-inner": "custom", "boundary-condition__external__x1-outer": "custom"}),
         ("both closures", {H: True, H + "-umin": 0.0}),
         ("no species", {"species": yaml.safe_load(DECK)["species"][:1]}),
+        ("straka's settings", {"dynamics__reconstruct__vertical__scale": False, "dynamics__reconstruct__vertical__shock": False, "dynamics__reconstruct__horizontal": {"type": "weno5", "scale": False, "shock": False}, "dynamics__equation-of-state__limiter": False, "geometry__cells__nx2": 16, "boundary-condition__external__x2-inner": "reflecting", "boundary-condition__external__x2-outer": "reflecting"}),
         ("filter", {"dynamics__acoustic-filter": True, "geometry__cells__nx2": 16}),
     ):
         if name == "no species":

@@ -50,8 +50,20 @@ void MeshBlockImpl::_reset_policy(torch::Device device) {
                            phydro->options->tracer_precision());
 }
 
+namespace {
+// what is attached to a built block, refused there and not at the first solve
+void check_net_flux_attach(HydroImpl const *phydro, bool ok, char const *what) {
+  auto icorr = phydro ? phydro->options->icorr() : nullptr;
+  TORCH_CHECK(ok || !icorr || !icorr->net_flux_on(),
+              "[MeshBlock] integration/vic-net-flux requires ", what);
+}
+constexpr char const *kNetFluxCpu =
+    "a CPU block: the solve has no CUDA kernel yet";
+}  // namespace
+
 void MeshBlockImpl::to(torch::Device device, torch::Dtype dtype,
                        bool non_blocking) {
+  check_net_flux_attach(phydro.get(), device.is_cpu(), kNetFluxCpu);
   if (policy.owns_dtypes())
     torch::nn::Module::to(device, non_blocking);
   else
@@ -73,6 +85,7 @@ void MeshBlockImpl::to(torch::Dtype dtype, bool non_blocking) {
   if (_executor) _executor->invalidate(_executor_index);
 }
 void MeshBlockImpl::to(torch::Device device, bool non_blocking) {
+  check_net_flux_attach(phydro.get(), device.is_cpu(), kNetFluxCpu);
   torch::nn::Module::to(device, non_blocking);
   if (pcoord) pcoord->build_grid_constants();  // on the new device/dtype
   if (phydro && phydro->picorr) phydro->picorr->build_grid_constants();
@@ -120,6 +133,8 @@ MeshBlockImpl::~MeshBlockImpl() {
 
 void MeshBlockImpl::set_user_stage_forcings(
     std::vector<std::string> const &filenames) {
+  check_net_flux_attach(phydro.get(), filenames.empty(),
+                        "no user stage forcing");
   std::vector<std::shared_ptr<torch::jit::Module>> loaded;
   loaded.reserve(filenames.size());
   auto device = torch::Device(options->device_str());
@@ -645,6 +660,7 @@ std::shared_ptr<kintera::ThermoYImpl> MeshBlockImpl::thermo() const {
 }
 
 void MeshBlockImpl::set_chemistry(kintera::KineticsOptionsImpl reactions) {
+  check_net_flux_attach(phydro.get(), false, "no chemistry (set_chemistry)");
   auto pthermo = thermo();
   TORCH_CHECK(pthermo, "MeshBlock::set_chemistry needs an EOS with a thermo");
   _chemistry =

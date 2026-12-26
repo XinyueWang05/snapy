@@ -92,10 +92,12 @@ ImplicitOptions
       reflecting or driver-filled (``custom``) x1 ends, constant gravity as the
       only forcing, and
       ``dynamics/reconstruct/vertical/consistent-temperature: true`` with
-      ``consistent-temperature-umin: 0``. Passive scalars, sedimentation,
-      diffusion, embedded boundaries, graph capture and CUDA blocks are
-      refused. At driver-filled ends the explicit flux is kept and the
-      implicit change sees a wall.
+      ``consistent-temperature-umin: 0``. ``weno5`` reconstruction,
+      ``flux-covariance`` and ``wb-wall-clamp`` on, and periodic or reflecting
+      x2 and x3 ends are required too. Passive scalars, sedimentation,
+      chemistry, diffusion, embedded boundaries, graph capture and CUDA blocks
+      are refused, as is every other setting without a test. At driver-filled
+      ends the explicit flux is kept and the implicit change sees a wall.
 
       :return: ``"off"`` (default), ``"donor"``, ``"flux-recon"`` or ``"recon"``
       :rtype: str
