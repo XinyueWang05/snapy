@@ -503,6 +503,123 @@ def test_no_scale_is_never_a_small_ratio():
         assert not (step[acted, CHANGE] == 0).any()
 
 
+def test_two_stages_with_different_scales():
+    """The changes add up; the smallest value the floor found is the scale,
+    and one that is not positive leaves none, in whichever stage it was."""
+    floor, f = 4.0e4, COL["w_pressure"]
+    for key in ("off", "donor"):
+        for first, second in ((0.3, 0.25), (0.25, 0.3)):
+            mesh = make(key, **{"dynamics__equation-of-state__pressure-floor": floor})
+
+            state = start(mesh)
+            whole = float(state[0]["hydro_u"][4, 0, 0, C])
+
+            def drain(share):
+                def edit(u):
+                    u[4, C] = share * whole
+                return edit
+
+            assert edited(mesh, state, 0.1, {1: drain(first), 2: drain(second)}) == 0
+            np.testing.assert_array_equal(counts(mesh), only({(1, "w_pressure"): 1, (2, "w_pressure"): 1}))
+            (a, pa), (b, pb) = cells(mesh)[1:3, f, :2]
+            assert pa != pb and (pa > pb) == (first > second), (pa, pb)
+            np.testing.assert_allclose([a + pa, b + pb], floor, rtol=1e-12)
+            step = steps(mesh)[f]
+            np.testing.assert_allclose(step[CHANGE], a + b, rtol=1e-12)
+            np.testing.assert_allclose(step[BY_BEFORE], (a + b) / min(pa, pb), rtol=1e-12)
+            assert step[NO_BEFORE] == 0
+
+    def tiny(u):
+        u[5, C] = -1.0e-20
+
+    def empty(u):  # the vapours take more than the dry gas: a total below zero
+        u[5, C], u[6, C] = -1.0e-20, -float(u[0, C]) - 1.0e-3
+
+    f = COL["species"]
+    for edits in ({1: tiny, 2: empty}, {1: empty, 2: tiny}):
+        mesh = make("donor", **{"integration__redo": False})
+        edited(mesh, start(mesh), 0.1, edits)
+        step = steps(mesh)[f]
+        assert np.isinf(step[BY_DENSITY]) and step[NO_DENSITY] == 1, step
+
+
+def test_two_species_of_one_cell_make_one_sum():
+    """In the cell, in the step and in the run's total."""
+    for depth in (3.0e-17, 3.0e-3):  # within round-off, and above it
+        mesh, seen = make("donor", **{"integration__redo": False}), []
+
+        def edit(u):
+            u[5, C], u[6, C] = -depth, -2.0 * depth
+            seen.append(float(u[[0, 5, 6], C].sum()))
+
+        edited(mesh, start(mesh), 0.1, {2: edit})
+        f = COL["species" if depth > 1e-10 else "species_roundoff"]
+        np.testing.assert_allclose(cells(mesh)[2, f, CHANGE], 3 * depth, rtol=1e-12)
+        np.testing.assert_allclose(steps(mesh)[f, [CHANGE, BY_DENSITY]], [3 * depth, 3 * depth / seen[0]], rtol=1e-12)
+        np.testing.assert_allclose(amounts(mesh, True)[0, 2, f], 3 * depth * VOLUME, rtol=1e-12)
+
+
+def test_the_state_between_two_steps_counts_once():
+    """The last state of a step is the first of the next: its floors belong to
+    the step that left it, in the per-cell sums and in the run's total."""
+    f, floor = COL["w_pressure"], 4.0e4
+    # redo off: the floored final state is accepted
+    mesh = make("donor", **{"dynamics__equation-of-state__pressure-floor": floor, "integration__redo": False})
+    state = start(mesh)
+    whole = float(state[0]["hydro_u"][4, 0, 0, C])
+
+    def drain(u):
+        u[4, C] = 0.3 * whole
+
+    edited(mesh, state, 0.1, {3: drain})
+    first, moved = steps(mesh)[f], cells(mesh)[3, f, CHANGE]
+    np.testing.assert_allclose(first[CHANGE], moved, rtol=1e-12)
+    edited(mesh, state, 0.1, {})
+    assert counts(mesh)[0, f] == 1  # it still shows as a count
+    later = cells(mesh)[1:, f, CHANGE].sum()
+    np.testing.assert_allclose(steps(mesh)[f, CHANGE], later, rtol=1e-12, atol=0)
+    np.testing.assert_allclose(amounts(mesh, True)[0, :, f].sum(), (moved + later) * VOLUME, rtol=1e-12)
+
+    # a state changed between the steps is a new one, and counts
+    mesh = make("donor", **{"dynamics__equation-of-state__pressure-floor": floor, "integration__redo": False})
+    state = start(mesh)
+    edited(mesh, state, 0.1, {3: drain})
+    moved = cells(mesh)[3, f, CHANGE]
+    state[0]["hydro_u"][4, 0, 0, C] = 0.2 * whole
+    edited(mesh, state, 0.1, {})
+    assert cells(mesh)[0, f, CHANGE] > moved
+    assert steps(mesh)[f, CHANGE] >= cells(mesh)[0, f, CHANGE]
+
+
+def test_a_retry_sums_from_zero():
+    """A rejected attempt leaves nothing in the retry's sums or in the
+    accepted total, which equal those of a run without it."""
+    f = COL["species_roundoff"]
+
+    def small(u):
+        u[5, C] = -2.0e-17
+
+    def large(u):
+        u[5, C] = -1.0e-3
+
+    ends = []
+    for rejected in (True, False):
+        mesh = make("donor")
+        state = start(mesh)
+        # a floor on the state both attempts start from
+        assert edited(mesh, state, 0.1, {3: small}) == 0
+        if rejected:
+            assert edited(mesh, state, 0.1, {1: small, 2: large}) == 1
+            assert steps(mesh, True)[1, COL["species"], CHANGE] > 1e-4
+        assert edited(mesh, state, 0.1, {1: small, 2: small}) == 0
+        np.testing.assert_allclose(steps(mesh)[f, CHANGE], 4.0e-17, rtol=1e-12)
+        ends.append((steps(mesh), steps(mesh, True)[0], amounts(mesh, True)[0], cells(mesh, True)[0]))
+        assert buffer(mesh, "floor_attempts").tolist() == [2, int(rejected)]
+        np.testing.assert_allclose(ends[-1][2][:, f].sum(), 6.0e-17 * VOLUME, rtol=1e-12)
+    for a, b in zip(*ends):
+        np.testing.assert_array_equal(a, b)
+
+
 def test_steps_and_references_of_the_run():
     """Accepted steps and rejected attempts apart; the run's sums and what
     they are divided by."""

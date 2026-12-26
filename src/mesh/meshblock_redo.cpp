@@ -50,7 +50,8 @@ static void refresh_accepted_primitives(HydroImpl &hydro, Variables const &vars,
   DeferVaporCheck defer(hydro.peos.get());
   auto& status = hydro.peos->ef_status();
   EfStatus::FloorRow last(status,
-                          status.slot(EfStatus::kFloorCounts).size(0) - 1);
+                          status.slot(EfStatus::kFloorCounts).size(0) - 1,
+                          /*closing=*/true);
   auto const &hydro_u = vars.at("hydro_u");
   auto checked = eb ? torch::where(eb->flags.eq(2),
                                    neutral_u.to(hydro_u.options()), hydro_u)
@@ -104,6 +105,8 @@ std::string MeshBlockImpl::floor_text(torch::Tensor const& counts,
         os << ", moved " << pc[row][f][EfStatus::kCellChange] << " from "
            << pc[row][f][EfStatus::kCellBefore] << " at density "
            << pc[row][f][EfStatus::kCellDensity];
+      else if (row == 0 && counts.is_cpu())
+        os << ", summed with the step before";
       else
         os << ", absolute change not recorded";
       os << ")";
@@ -182,6 +185,7 @@ void MeshBlockImpl::close_floor_record(int causes) {
       .copy_((run + _floor_steps).narrow(1, EfStatus::kStepNoDensity, 2));
   run.copy_(torch::where(lost, -1., joined));
   _floor_attempts[kept].add_(1);
+  pefs->end_floor_step(!causes);
   // without decide_retry's read only a host tensor is looked at, so that the
   // log adds no device synchronization; the totals hold the counts anyway
   bool any =
@@ -190,12 +194,13 @@ void MeshBlockImpl::close_floor_record(int causes) {
   if (!any) return;
   auto text = floor_text(counts, sizes, amounts, cells);
   if (text.empty()) return;  // another local block's
+  auto steps = floor_step_text(_floor_steps, {});
   std::cout << "[MeshBlock] rank=" << get_rank() << " cycle=" << cycle
             << " attempt=" << pintg->current_redo + 1
             << (causes ? " rejected" : " accepted")
             << ", cells changed by floors: " << text
             << "; largest sum in one cell over the step: "
-            << floor_step_text(_floor_steps, {}) << std::endl;
+            << (steps.empty() ? "none new" : steps) << std::endl;
 }
 
 void MeshBlockImpl::report_floor_totals() const {

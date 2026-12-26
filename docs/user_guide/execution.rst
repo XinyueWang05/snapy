@@ -258,8 +258,11 @@ pressure times volume. All of them start again at a restart, and each block has
 its own: for a domain, add the sums, the references and the counts of cells over
 the blocks, and take the largest of the ratios.
 
-Row 0 looks at the state the last step left. A primitive floor that acted on the
-last state of a step acts on it again there, and the run's sum has both.
+Row 0 looks at the state the last step left. A floor that acted on the last state
+of an accepted step acts on it again there. The count shows it again, but the
+sums do not, neither per cell nor over the run: a cell whose floor finds the same
+value and density and makes the same change belongs to the step before. That holds
+for a retry too, and on the CPU only; other devices add both.
 
 A cell counts once per state and column. An attempt with a count prints one line
 that says ``accepted`` or ``rejected``; an attempt without one prints nothing.

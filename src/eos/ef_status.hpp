@@ -147,6 +147,7 @@ class EfStatus {
     slots_[kFloorAmounts].zero_();
     clear_cells(slots_[kFloorCells]);
     step_.clear();
+    closed_.clear();
     auto& seen = slots_[kFloorSeen];
     auto shape = like.sizes().vec();
     shape.insert(shape.begin(), kNumFloors);
@@ -181,13 +182,17 @@ class EfStatus {
   }
 
   //! While alive, the floors that act are recorded in `row`; outside any,
-  //! nothing is (initialization, the restore of a rejected step).
+  //! nothing is (initialization, the restore of a rejected step). closing: the
+  //! conversion of the step's last state, which the next step's input repeats.
   class FloorRow {
    public:
-    FloorRow(EfStatus& status, int row) : status_(status), old_(status.row_) {
+    FloorRow(EfStatus& status, int row, bool closing = false)
+        : status_(status), old_(status.row_) {
       status_.row_ = row;
+      status_.closing_ = closing;
+      if (closing) status_.closed_.clear();
     }
-    ~FloorRow() { status_.row_ = old_; }
+    ~FloorRow() { status_.row_ = old_, status_.closing_ = false; }
     FloorRow(FloorRow const&) = delete;
     FloorRow& operator=(FloorRow const&) = delete;
 
@@ -229,8 +234,18 @@ class EfStatus {
     if (mask.is_cpu() && before) {
       auto b = before();
       if (kind == kByFraction && scaled) weight = b.density * at[2];
-      floor_cells(f, row_, 0, summed, b.change.defined() ? b.change : change,
-                  b.value, b.density);
+      if (!b.change.defined()) b.change = change;
+      if (closing_) closed_[f] = b;
+      // the input is the state the last accepted step left: a cell that its
+      // floor found and moved exactly alike has been added up in that step
+      if (auto it = accepted_.find(f); row_ == 0 && it != accepted_.end()) {
+        auto const& a = it->second;
+        if (a.value.sizes() == b.value.sizes())
+          summed = summed & ~(a.change.eq(b.change) & a.value.eq(b.value) &
+                              a.density.eq(b.density));
+        sum_of(f, 0, mask);  // recorded, also if nothing is left to add
+      }
+      floor_cells(f, row_, 0, summed, b.change, b.value, b.density);
     }
     floor_sizes(f, row_, mask, summed, change, scale, weight);
     seen.logical_or_(mask);
@@ -258,18 +273,18 @@ class EfStatus {
                       least_of(mask, v).amin(), least_of(mask, r).amin()})
             .to(cells.options());
     merge_cells(cells[row][f], now);
-    auto [it, fresh] = step_.try_emplace({step_floor(f), part});
-    auto& sum = it->second;
-    if (fresh) {
-      sum.change = torch::zeros_like(d);
-      sum.value = torch::full_like(d, inf);
-      sum.density = torch::full_like(d, inf);
-    }
+    auto& sum = sum_of(f, part, mask);
     TORCH_CHECK(sum.change.sizes() == mask.sizes(),
                 "[EfStatus] floor record: ", floor_name(f), " changed shape");
     sum.change.add_(torch::where(mask, d, 0.));
     sum.value = torch::minimum(sum.value, least_of(mask, v));
     sum.density = torch::minimum(sum.density, least_of(mask, r));
+  }
+  //! an attempt's end: the state its closing conversion saw is the next step's
+  //! input only if the attempt is accepted; a retry starts from the old one
+  void end_floor_step(bool accept) {
+    if (accept) accepted_ = std::move(closed_);
+    closed_.clear();
   }
   //! no floor yet, in every row of a [..., kNumCell] table
   static void clear_cells(torch::Tensor& cells) {
@@ -315,7 +330,8 @@ class EfStatus {
       };
       auto [by_density, no_density] = ratio(sum.density);
       auto [by_value, no_value] = ratio(sum.value);
-      if (floor_kind(f) == kByEnergy) by_density.fill_(nan);
+      if (floor_kind(f) == kByEnergy)
+        by_density = torch::where(sum.change.amax() > 0., nan, by_density);
       auto now = torch::stack({sum.change.amax(), by_density, by_value,
                                no_density, no_value})
                      .to(out.options());
@@ -424,6 +440,21 @@ class EfStatus {
     torch::Tensor change, value, density;
   };
   std::map<std::array<int, 2>, StepSum> step_;  // {floor, part}
+  StepSum& sum_of(int f, int part, torch::Tensor const& mask) {
+    auto [it, fresh] = step_.try_emplace({step_floor(f), part});
+    if (fresh) {
+      auto zero = torch::zeros(mask.sizes(), torch::kFloat64);
+      auto none =
+          torch::full_like(zero, std::numeric_limits<double>::infinity());
+      it->second = {zero, none, none.clone()};
+    }
+    return it->second;
+  }
+  // what the floors found in the last state: of this attempt, and of the last
+  // accepted step. Every cell is held; those above their floor never match a
+  // mask.
+  std::map<int, Before> closed_, accepted_;
+  bool closing_ = false;
   std::array<torch::Tensor, kNumSlots> slots_;
   int row_ = -1;  // the state being floored; -1: not recorded
 };
