@@ -61,7 +61,13 @@ def counts(precision, pressure_floor, device):
     w[kIV1:kIV1 + 3].zero_()
     state, _ = b.initialize({"hydro_w": w})
     b.forward(state, 0.01, 0)
-    c = dict(b.named_buffers())["hydro.monitor_counters"].cpu()
+    buffers = dict(b.named_buffers())
+    if device == "cpu" and buffers["floor_counts"][1, 11] > 0:
+        # the floor record: the face found below the floor, and by how much
+        moved, before, density = buffers["floor_cells"][1, 11, :3].tolist()
+        assert 0 < before < pressure_floor and density > 0, (before, density)
+        assert abs(before + moved - pressure_floor) < 1e-6 * pressure_floor, (before, moved)
+    c = buffers["hydro.monitor_counters"].cpu()
     assert c.numel() >= 12, c.numel()
     return int(c[FACE_FLOOR_RHO]), int(c[FACE_FLOOR_P])
 

@@ -5,7 +5,13 @@ changed in the state each Runge-Kutta stage left, per step and over the run.
   floor_totals [2, 1 + stages, columns]  the run; [0] accepted, [1] rejected
   floor_sizes, floor_size_totals         the largest relative change, FP64
   floor_amounts, floor_amount_totals     the volume-weighted sums, kg or J
-  floor_reference [2]                    the block's mass and |energy| at the start
+  floor_cells, floor_cell_totals         the largest absolute change with that
+                                         cell's value and total density before
+                                         the floor, and the smallest of both
+  floor_steps, floor_step_totals         one cell's changes added over a step
+  floor_reference [3]                    the block's mass, |energy| and pressure
+                                         x volume at the start
+  floor_attempts [2]                     accepted steps, rejected attempts
 
 It only watches: test_record_changes_nothing compares a run with idle floors
 with one without any floor. Each test runs with integration/vic-net-flux on
@@ -378,6 +384,215 @@ def test_sizes_keep_attempts_apart():
     print("  " + end)
 
 
+CHANGE, BEFORE, DENSITY, MIN_BEFORE, MIN_DENSITY = range(5)  # floor_cells
+BY_DENSITY, BY_BEFORE, NO_DENSITY, NO_BEFORE = range(1, 5)  # floor_steps
+EXEMPT = 1.0e-13
+
+
+def cells(mesh, run=False):
+    return buffer(mesh, "floor_cell_totals" if run else "floor_cells").numpy().copy()
+
+
+def steps(mesh, run=False):
+    return buffer(mesh, "floor_step_totals" if run else "floor_steps").numpy().copy()
+
+
+def edited(mesh, state, dt, edits):
+    """One attempt with {stage: function of hydro_u} after those stages."""
+    for s in range(3):
+        mesh.forward(state, dt, s)
+        if s + 1 in edits:
+            edits[s + 1](state[0]["hydro_u"][:, 0, 0])
+    return mesh.check_redo(state)
+
+
+def test_a_tiny_negative_species_against_both_scales():
+    """-1e-20 set to 0: next to nothing of the cell's density, and all of the
+    species' own value, which is no scale."""
+    for key in ("off", "donor"):
+        mesh, seen = make(key), []
+
+        def edit(u):
+            u[5, C] = -1.0e-20
+            seen.append(float(u[[0, 5, 6], C].sum()))
+
+        assert edited(mesh, start(mesh), 0.1, {1: edit}) == 0
+        f = COL["species_roundoff"]
+        np.testing.assert_array_equal(counts(mesh), only({(1, "species_roundoff"): 1}))
+        got = cells(mesh)[1, f]
+        np.testing.assert_allclose(got[[CHANGE, BEFORE, MIN_BEFORE]], [1e-20, -1e-20, -1e-20], rtol=1e-12)
+        np.testing.assert_allclose(got[[DENSITY, MIN_DENSITY]], seen[0], rtol=1e-12)
+        step = steps(mesh)[f]
+        np.testing.assert_allclose(step[[CHANGE, BY_DENSITY]], [1e-20, 1e-20 / seen[0]], rtol=1e-12)
+        assert step[BY_DENSITY] < EXEMPT and np.isinf(step[BY_BEFORE])
+        assert step[NO_DENSITY] == 0 and step[NO_BEFORE] == 1, step
+        assert not np.delete(steps(mesh), f, axis=0).any()
+
+
+def test_a_pressure_floor_in_stage_one_only():
+    """The change and what the floor found, from a run without the floor."""
+
+    def cool(u):
+        u[4, C] *= 0.3
+
+    floor = 4.0e4
+    for key in KEYS:
+        idle = make(key)
+        state = start(idle)
+        for s in range(2):  # stage 2 converts the state stage 1 left
+            idle.forward(state, 0.1, s)
+            if s == 0:
+                cool(state[0]["hydro_u"][:, 0, 0])
+                rho = float(state[0]["hydro_u"][[0, 5, 6], 0, 0, C].sum())
+        p = float(state[0]["hydro_w"][4, 0, 0, C])
+        assert 0 < p < floor
+        mesh = make(key, **{"dynamics__equation-of-state__pressure-floor": floor})
+        assert edited(mesh, start(mesh), 0.1, {1: cool}) == 0
+        np.testing.assert_array_equal(counts(mesh), only({(1, "w_pressure"): 1}))
+        f = COL["w_pressure"]
+        np.testing.assert_allclose(cells(mesh)[1, f], [floor - p, p, rho, p, rho], rtol=1e-12)
+        step = steps(mesh)[f]
+        np.testing.assert_allclose(step[[CHANGE, BY_BEFORE]], [floor - p, (floor - p) / p], rtol=1e-12)
+        assert np.isnan(step[BY_DENSITY]) and not step[[NO_DENSITY, NO_BEFORE]].any(), step
+        assert step[BY_BEFORE] > EXEMPT
+        # the other states hold no floor
+        assert not cells(mesh)[[0, 2, 3], :, CHANGE].any() and np.isinf(cells(mesh)[0, f, MIN_BEFORE])
+
+
+def test_the_changes_of_one_cell_add_up_over_a_step():
+    """Two stages and two species in one cell, and a larger single change in
+    another: the sum decides, over the smallest density the cell had."""
+    mesh, seen = make("donor"), []
+
+    def first(u):
+        u[5, C], u[6, C] = -3.0e-17, -2.0e-17
+        u[5, C + 4] = -6.0e-17
+        seen.append(float(u[[0, 5, 6], C].sum()))
+
+    def second(u):
+        u[5, C] = -4.0e-17
+        seen.append(float(u[[0, 5, 6], C].sum()))
+
+    assert edited(mesh, start(mesh), 0.1, {1: first, 2: second}) == 0
+    f = COL["species_roundoff"]
+    np.testing.assert_allclose(cells(mesh)[1:3, f, CHANGE], [6e-17, 4e-17], rtol=1e-12)
+    np.testing.assert_allclose(cells(mesh)[1, f, BEFORE], -6e-17, rtol=1e-12)
+    assert abs(seen[0] - seen[1]) > 1e-3 * seen[0] or seen[0] == seen[1], seen
+    step = steps(mesh)[f]
+    np.testing.assert_allclose(step[[CHANGE, BY_DENSITY]], [9e-17, 9e-17 / min(seen)], rtol=1e-12)
+    assert step[NO_BEFORE] == 2
+
+
+def test_no_scale_is_never_a_small_ratio():
+    """A cell whose total density is zero, negative or not a number."""
+    for bad in (0.0, -1.0, float("nan"), float("inf")):
+        mesh = make("donor")
+
+        def edit(u):
+            u[0, C] = bad
+            u[6, C] = 0.0
+            u[5, C] = -1.0e-30 if bad != bad or bad > 0 else 0.0
+
+        edited(mesh, start(mesh), 0.1, {1: edit})
+        n, step = counts(mesh)[1], steps(mesh)
+        f = COL["species_roundoff" if bad > 0 else "density"]
+        if n[f]:
+            assert np.isinf(step[f, BY_DENSITY]) and step[f, NO_DENSITY] >= 1, (bad, step[f])
+        assert n[f] or bad > 0, (bad, n)
+        acted = np.nonzero(counts(mesh).any(0))[0]
+        assert not (step[acted, CHANGE] == 0).any()
+
+
+def test_steps_and_references_of_the_run():
+    """Accepted steps and rejected attempts apart; the run's sums and what
+    they are divided by."""
+    mesh = make("donor")
+    state = start(mesh)
+    rho, energy = scales(state)
+    p = state[0]["hydro_w"][4, 0, 0, G:-G].numpy().copy()
+    seen, lines = [], []
+    for depth in (1.0e-3, 2.0e-17, 1.0e-17):  # rejected, accepted, accepted
+
+        def edit(u):
+            u[5, C] = -depth
+
+        lines += floor_lines(printed(lambda: edited(mesh, state, 0.1, {2: edit})))
+        seen.append((steps(mesh), cells(mesh), amounts(mesh)))
+    np.testing.assert_array_equal(buffer(mesh, "floor_attempts").numpy(), [2, 1])
+    a, b = COL["species"], COL["species_roundoff"]
+    run, worst = steps(mesh, True), cells(mesh, True)
+    np.testing.assert_allclose(run[0, b, CHANGE], 2e-17, rtol=1e-12)
+    np.testing.assert_allclose(run[1, a, CHANGE], 1e-3, rtol=1e-12)
+    assert not run[0, a].any() and not run[1, b].any()
+    np.testing.assert_array_equal(run[0, b, :NO_DENSITY], np.maximum(seen[1][0], seen[2][0])[b, :NO_DENSITY])
+    assert run[0, b, NO_BEFORE] == 2 and run[1, a, NO_BEFORE] == 1
+    np.testing.assert_array_equal(worst[0, 2, b, :MIN_BEFORE], seen[1][1][2, b, :MIN_BEFORE])
+    np.testing.assert_array_equal(worst[1, 2, a], seen[0][1][2, a])
+    np.testing.assert_allclose(amounts(mesh, True)[0, :, b].sum(), 3e-17 * VOLUME, rtol=1e-12)
+    np.testing.assert_allclose(
+        buffer(mesh, "floor_reference").numpy(),
+        np.array([rho[G:-G].sum(), energy[G:-G].sum(), p.sum()]) * VOLUME,
+        rtol=1e-12,
+    )
+    assert len(lines) == 3 and all("largest sum in one cell over the step: species" in t for t in lines), lines
+    (end,) = [t for t in printed(lambda: mesh.finalize(state, 0.3)).splitlines() if "floor record of the run" in t]
+    assert "; 2 accepted steps, 1 rejected attempts; initial mass " in end and "of the initial mass" in end, end
+    assert "value before no scale in" in end, end
+    print("  " + end)
+
+
+def test_face_floors_hold_the_faces_own_values():
+    """The pressure floor on faces, without gravity."""
+    low = {"dynamics__equation-of-state__pressure-floor": 0.98e5, "forcing__const-gravity__grav1": 0.0}
+    mesh = make("off", **low, **{"dynamics__face-event-counts": True, "integration__redo": False})
+    attempt(mesh, start(mesh, 60.0), 1.0)
+    f = COL["face_pressure"]
+    on = np.nonzero(counts(mesh)[:, f])[0]
+    assert len(on)
+    for s in on:
+        moved, before, rho, least, low_rho = cells(mesh)[s, f]
+        np.testing.assert_allclose(before + moved, 0.98e5, rtol=1e-12)
+        assert 0 < rho < 1 and least <= before and low_rho <= rho
+    step = steps(mesh)[f]
+    assert 0 < step[BY_BEFORE] < 1 and step[NO_BEFORE] == 0 and np.isnan(step[BY_DENSITY]), step
+    assert step[CHANGE] >= cells(mesh)[:, f, CHANGE].max()
+
+
+def test_face_fallbacks_under_gravity():
+    """x1 faces with gravity: totals below zero fall back to the cell beside
+    the face or to the reference, and are no scale; a negative species is
+    measured against the face's own total density, not its perturbation."""
+    counted = {"dynamics__face-event-counts": True, "integration__redo": False}
+    for key in ("off", "donor"):
+        mesh = make(key, **counted)
+        w = torch.zeros(7, 1, 1, N + 2 * G, dtype=torch.float64)
+        w[0], w[4], w[5], w[6] = 0.1, 1.0e5, 0.2, 0.1
+        w[[0, 4], ..., G + 6 : G + 8] *= 1.0e-2
+        mesh.forward(mesh.initialize([{"hydro_w": w}])[0], 1.0e-6, 0)
+        moved, before, rho, _, _ = cells(mesh)[1, COL["face_density"]]
+        assert before < 0 and rho == before
+        np.testing.assert_allclose(before + moved, 1.0e-3, rtol=1e-9)
+        moved, before, rho, _, _ = cells(mesh)[1, COL["face_pressure"]]
+        assert before < 0 and rho < 0
+        np.testing.assert_allclose(before + moved, 1.0e5, rtol=0.1)
+        got = buffer(mesh, "floor_sizes").numpy()
+        assert got[1, COL["face_density"]] > 0
+
+        mesh = make(key, **counted)
+        w[0], w[4], w[5], w[6] = 0.1, 1.0e5, 0.2, 0.1
+        w[0, ..., G + 6 :], w[4, ..., G + 6 :], w[6, ..., G + 6 :] = 1.0e-4, 30.0, 0.0
+        w[5, ..., G + 6 : G + 9] = 0.9
+        attempt(mesh, mesh.initialize([{"hydro_w": w}])[0], 1.0e-3)
+        f = COL["face_species"]
+        moved, before, rho, _, _ = cells(mesh)[1, f]
+        assert before < 0 and moved == -before
+        np.testing.assert_allclose(rho, 1.0e-4, rtol=1e-3)
+        step = steps(mesh)[f]
+        assert step[NO_DENSITY] == 0 and step[NO_BEFORE] >= 1 and np.isinf(step[BY_BEFORE]), step
+        np.testing.assert_allclose(sizes(mesh)[1, f], moved / rho, rtol=1e-9)
+        assert step[BY_DENSITY] >= sizes(mesh)[:, f].max() * (1 - 1e-9)
+
+
 def test_dry_clamp_is_counted():
     """Main's dry-gas clamp, key off: a contact at 40 m/s (#454 study)."""
     mesh = make("off", **{"forcing__const-gravity__grav1": 0.0})
@@ -393,6 +608,10 @@ def test_dry_clamp_is_counted():
     size = sizes(mesh)[:, COL["dry_clamp"]]
     assert np.array_equal(size > 0, got[:, COL["dry_clamp"]] > 0) and np.isfinite(size).all(), size
     assert size.max() > 1e-6, size
+    clamp, step = cells(mesh)[1:, COL["dry_clamp"]], steps(mesh)[COL["dry_clamp"]]
+    on = clamp[:, CHANGE] > 0
+    assert np.array_equal(on, size[1:] > 0) and (clamp[on, BEFORE] == -clamp[on, CHANGE]).all(), clamp
+    assert step[CHANGE] >= clamp[:, CHANGE].max() and np.isinf(step[BY_BEFORE]) and step[NO_BEFORE] >= 1, step
 
 
 def test_face_floors_follow_the_event_counts():

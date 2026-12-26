@@ -182,10 +182,14 @@ class ReconstructImpl : public torch::nn::Cloneable<ReconstructImpl> {
   //! that ran posts a pair, so a forward with the floors off launches
   //! nothing for the census. Empty without a parent Hydro. change: how far
   //! the floor moved the face, read where mask is true; the species' sum.
+  //! before: the face's value before the floor, the lowest species'.
   struct FaceFloor {
     int row;
-    torch::Tensor mask, change;
+    torch::Tensor mask, change, before;
   };
+  //! the faces' density row before the floors, as [2, ...] like the masks; a
+  //! perturbation where the caller reconstructed one
+  torch::Tensor floored_density;
   std::vector<FaceFloor> floored;
 };
 

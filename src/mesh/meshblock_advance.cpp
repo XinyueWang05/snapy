@@ -218,10 +218,10 @@ void MeshBlockImpl::stage_advance(Variables& vars, StepDt dt, int stage) {
                        IPR, ICY);
     if (!_floor_referenced) {
       auto const& at = pefs->slot(EfStatus::kFloorScale);
-      _floor_reference.copy_((at.narrow(0, 0, 2) * at[2])
-                                 .flatten(1)
-                                 .sum({1}, false, torch::kFloat64));
-      _floor_referenced = true;
+      _floor_reference.narrow(0, 0, 2).copy_(
+          (at.narrow(0, 0, 2) * at[2])
+              .flatten(1)
+              .sum({1}, false, torch::kFloat64));
     }
     // K2 (K.rst 3.2): the device counter is zeroed in place, no host read;
     // a failure counted before the step is not its own
@@ -242,6 +242,16 @@ void MeshBlockImpl::stage_advance(Variables& vars, StepDt dt, int stage) {
   // (3.A) hydro forward
   auto du = phydro->forward_into(dt, hydro_u, vars, _stage_du);
   if (!du.is_same(_stage_du)) keep_stage_tendency("stage.du", _stage_du, du);
+  if (stage == 0 && !_floor_referenced) {
+    // the run's initial pressure x volume, from the forward's own primitives
+    if (hydro_u.size(0) > IPR) {
+      auto cells = part({0, 0, 0}, PartOptions().exterior(false).ndim(3));
+      auto p = vars.at("hydro_w")[IPR];
+      _floor_reference[2].copy_(
+          (p * pcoord->cell_volume_as(p)).index(cells).sum(torch::kFloat64));
+    }
+    _floor_referenced = true;
+  }
 
   // (3.B) scalar forward
   if (pscalar->nvar() > 0) {
@@ -352,11 +362,21 @@ void MeshBlockImpl::stage_forcing(Variables& vars, StepDt dt, int stage) {
         // what the cut withholds, summed over the species it binds
         auto cut =
             (floor - du).index(part({0, 0, 0}, PartOptions().exterior(false)));
-        pefs->floored(EfStatus::kFloorForcing,
-                      (du < floor)
-                          .index(part({0, 0, 0}, PartOptions().exterior(false)))
-                          .any(0),
-                      cut.clamp_min(0.).sum(0), /*again=*/true);
+        pefs->floored(
+            EfStatus::kFloorForcing,
+            (du < floor)
+                .index(part({0, 0, 0}, PartOptions().exterior(false)))
+                .any(0),
+            cut.clamp_min(0.).sum(0), /*again=*/true, [&] {
+              // the species as the uncut increment would leave them
+              auto cells = part({0, 0, 0}, PartOptions().exterior(false));
+              auto after = phydro->species_total(hydro_u) + du;
+              return EfStatus::Before{
+                  after.index(cells).amin(0),
+                  phydro->total_u(hydro_u).index(cells)[IDN] +
+                      phydro->species_total(hydro_u).index(cells).sum(0),
+                  {}};
+            });
       }
     }
     // only the binding cells are rewritten (signed zeros stay as they are)
@@ -443,6 +463,7 @@ void MeshBlockImpl::record_face_floors(int row) {
       {EfStatus::kFloorFaceSpecies, "face_floor.species"}};
   auto& sizes = pefs->slot(EfStatus::kFloorSizes);
   auto& amounts = pefs->slot(EfStatus::kFloorAmounts);
+  auto& cells = pefs->slot(EfStatus::kFloorCells);
   for (auto const& [f, name] : faces) {
     counts[row][f].copy_(mon.counters[mon.counter_index(name)] -
                          counts.select(1, f).narrow(0, 0, row).sum());
@@ -450,6 +471,8 @@ void MeshBlockImpl::record_face_floors(int row) {
     auto lost = counts[row][f].gt(0) & sizes[row][f].le(0.);
     sizes[row][f].masked_fill_(lost, std::numeric_limits<double>::infinity());
     amounts[row][f].masked_fill_(lost, std::numeric_limits<double>::infinity());
+    cells[row][f][EfStatus::kCellChange].masked_fill_(
+        lost, std::numeric_limits<double>::infinity());
   }
 }
 

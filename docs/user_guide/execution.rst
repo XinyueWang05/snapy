@@ -227,11 +227,39 @@ times its cell's volume. The scale is never the repaired value:
 A size is infinite where the scale is zero or not finite, where the change is
 not finite, and in every cell that held a NaN; it is never NaN, and it is above
 zero wherever the count is. The sums are in kg, or in J for columns 2, 6 and 11,
-and are printed also as a fraction of ``floor_reference``, the block's mass and
-``|E|`` at the start of its first step. They add up every stage's change without
-the Runge-Kutta weights. A face floor changes a flux and adds nothing to a cell:
+and are printed also as a fraction of ``floor_reference``, the block's mass,
+``|E|`` and pressure times volume at the start of its first step. They add up
+every stage's change without the Runge-Kutta weights. A face floor changes a flux and adds nothing to a cell:
 its sum weights each face with the volume of the cell above it, a mass fraction
 also with the smaller density beside it.
+
+The absolute changes are kept too, on the CPU. ``floor_cells`` ``[1 + stages, 13,
+5]`` and the run's ``floor_cell_totals`` ``[2, 1 + stages, 13, 5]`` hold, per state
+and column: the largest absolute change; that cell's value before the floor; its
+total density before the floor; and the smallest value and the smallest total
+density before the floor of all the cells the floor changed (infinite: none).
+Species changes are partial densities and are added up over a cell's negative
+species, whose lowest value is the one kept; mass fractions are multiplied by the
+total density of the cell or face. The dry clamp's value before is the negative
+density the cell would have ended at. A face has its own value and its own total
+density, on its own side.
+
+``floor_steps`` ``[13, 5]`` and ``floor_step_totals`` ``[2, 13, 5]`` add the absolute
+changes of one cell, or one side of a face, over the states of a step, and hold
+the largest sum; the largest sum over the cell's total density; the largest sum
+over the cell's own value before the floor; and in how many cells the density,
+and the own value, is no scale. The scale is the smallest the cell had where the
+floor acted. Zero, negative, NaN or infinite, it is none: the ratio is infinite
+and the cell is counted, whatever the size. Columns 3 and 4 share one sum. An
+energy or a pressure has no ratio to a density (NaN). On other devices the sums
+are not recorded: infinite, with ``-1`` cells. ``floor_attempts`` holds the number
+of accepted steps and rejected attempts, and ``floor_reference`` also the sum of
+pressure times volume. All of them start again at a restart, and each block has
+its own: for a domain, add the sums, the references and the counts of cells over
+the blocks, and take the largest of the ratios.
+
+Row 0 looks at the state the last step left. A primitive floor that acted on the
+last state of a step acts on it again there, and the run's sum has both.
 
 A cell counts once per state and column. An attempt with a count prints one line
 that says ``accepted`` or ``rejected``; an attempt without one prints nothing.

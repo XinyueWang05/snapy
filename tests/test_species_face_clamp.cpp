@@ -157,12 +157,21 @@ TEST_P(DeviceTest, paired_floors_match_the_unlimited_faces_and_masks) {
                                expected.view(bits)));
       ASSERT_EQ(recon->floored.size(), masks.size());
       for (size_t k = 0; k < masks.size(); ++k) {
-        auto const& [row, mask, change] = recon->floored[k];
+        auto const& [row, mask, change, before] = recon->floored[k];
         EXPECT_EQ(row, masks[k].first);
         EXPECT_TRUE(
             torch::equal(mask, masks[k].second.slice(2, ng, 19 - ng + 2)));
         // the size of each floor's change: positive on its faces only
         EXPECT_TRUE(torch::equal(change > 0., mask));
+        // and what it found on the face, with the face's density
+        auto faces = raw.slice(3, ng, 19 - ng + 2);
+        EXPECT_TRUE(torch::equal(before.nan_to_num(),
+                                 (row == 0   ? faces.select(1, IDN)
+                                  : row == 1 ? faces.select(1, IPR)
+                                             : faces.narrow(1, ICY, 2).amin(1))
+                                     .nan_to_num()));
+        EXPECT_TRUE(torch::equal(recon->floored_density.nan_to_num(),
+                                 faces.select(1, IDN).nan_to_num()));
       }
     }
     if (dtype == torch::kFloat32) {

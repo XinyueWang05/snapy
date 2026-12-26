@@ -262,7 +262,24 @@ void MeshBlockImpl::reset() {
       "floor_amount_totals",
       torch::zeros({2, nstate, EfStatus::kNumFloors}, torch::kFloat64));
   _floor_reference =
-      register_buffer("floor_reference", torch::zeros({2}, torch::kFloat64));
+      register_buffer("floor_reference", torch::zeros({3}, torch::kFloat64));
+  // the absolute changes with what the floors found, and the sums per cell
+  // over a step; the attempts [accepted, rejected]
+  auto cells = torch::zeros({nstate, EfStatus::kNumFloors, EfStatus::kNumCell},
+                            torch::kFloat64);
+  EfStatus::clear_cells(cells);
+  register_buffer("floor_cells", pefs->bind(EfStatus::kFloorCells, cells));
+  _floor_cell_totals =
+      register_buffer("floor_cell_totals", torch::stack({cells, cells}));
+  _floor_steps = register_buffer(
+      "floor_steps", torch::zeros({EfStatus::kNumFloors, EfStatus::kNumStep},
+                                  torch::kFloat64));
+  _floor_step_totals = register_buffer(
+      "floor_step_totals",
+      torch::zeros({2, EfStatus::kNumFloors, EfStatus::kNumStep},
+                   torch::kFloat64));
+  _floor_attempts =
+      register_buffer("floor_attempts", torch::zeros({2}, torch::kInt64));
   _floor_referenced = false;
   for (auto &output_type : output_types) output_type->bind(this);
   // V3 S4: the monitor's per-stage amount slots, sized for the integrator

@@ -794,10 +794,15 @@ torch::Tensor ImplicitHydroImpl::forward_stage(
     EfStatus::FloorRow row(*phydro->pmb->pefs, phydro->rk_stage + 1);
     auto cells =
         phydro->pmb->part({0, 0, 0}, PartOptions().exterior(false).ndim(3));
-    phydro->pmb->pefs->floored(EfStatus::kFloorDryClamp,
-                               _mass_corr[IPR].index(cells) > 0.,
-                               (dry_cut / volume).index(cells),
-                               /*again=*/true);
+    phydro->pmb->pefs->floored(
+        EfStatus::kFloorDryClamp, _mass_corr[IPR].index(cells) > 0.,
+        (dry_cut / volume).index(cells),
+        /*again=*/true, [&] {
+          // unclamped, the emptied cell's dry gas would
+          // have ended this far below zero
+          return EfStatus::Before{
+              -(dry_cut / volume).index(cells), w[IDN].index(cells), {}};
+        });
   }
   // the step's status: the FP32 (or only) stage's bits; the FP64 stage marks
   // its columns retried and, if they failed again, FP64-failed

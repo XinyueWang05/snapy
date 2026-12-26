@@ -214,7 +214,8 @@ static torch::Tensor static_face_gauge(torch::Tensor const& p0, int axis) {
 void record_face_sizes(HydroImpl const& hydro, EfStatus::Floor f, int dim,
                        int64_t lo, torch::Tensor const& mask,
                        torch::Tensor const& change, torch::Tensor const& cells,
-                       torch::Tensor const& density) {
+                       torch::Tensor const& density, torch::Tensor const& value,
+                       torch::Tensor const& face, int side) {
   if (!hydro.pmb || !hydro.pmb->pefs || hydro.rk_stage < 0) return;
   if (mask.is_cpu() && !mask.any().item<bool>()) return;
   int64_t n = mask.size(mask.dim() - 4 + dim);
@@ -230,6 +231,11 @@ void record_face_sizes(HydroImpl const& hydro, EfStatus::Floor f, int dim,
   auto weight = cells.defined() ? volume : volume * beside(density);
   hydro.pmb->pefs->floor_sizes(f, hydro.rk_stage + 1, mask, mask, change, scale,
                                weight);
+  // a mass fraction as a partial density, with the face's own density
+  bool y = f == EfStatus::kFloorFaceSpecies;
+  hydro.pmb->pefs->floor_cells(f, hydro.rk_stage + 1, 3 * dim + side + 1, mask,
+                               y ? change * face : change,
+                               y ? value * face : value, face);
 }
 
 void post_face_floors(ReconstructImpl const& recon, RegisterMonitor& monitor,
@@ -240,7 +246,7 @@ void post_face_floors(ReconstructImpl const& recon, RegisterMonitor& monitor,
   static char const* const names[] = {"face_floor.rho", "face_floor.p",
                                       "face_floor.species"};
   int64_t lo = recon.pinterp1->stencils() / 2 + 1;  // il of the forward
-  for (auto const& [row, mask, change] : recon.floored) {
+  for (auto const& [row, mask, change, before] : recon.floored) {
     monitor.count(names[row], mask);
     record_face_sizes(*recon.phydro,
                       row == 0   ? EfStatus::kFloorFaceDensity
@@ -250,7 +256,7 @@ void post_face_floors(ReconstructImpl const& recon, RegisterMonitor& monitor,
                       row == 0   ? density
                       : row == 1 ? pressure
                                  : torch::Tensor(),
-                      density);
+                      density, before, recon.floored_density);
   }
 }
 
@@ -304,8 +310,9 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
   // FaceFloor on the FP32 split path: the total face states this path
   // floors itself, on the faces the reconstruction computes (counted with
   // dynamics/face-event-counts only)
+  // face: the total density on the faces of x; side as in record_face_sizes
   auto count_floor = [&](char const* name, torch::Tensor const& x, double floor,
-                         int axis) {
+                         int axis, torch::Tensor const& face, int side) {
     if (!hydro.options->face_event_counts()) return;
     int ng = recon->pinterp1->stencils() / 2 + 1;
     int64_t n = x.size(axis);
@@ -322,7 +329,8 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
     record_face_sizes(
         hydro, rho ? EfStatus::kFloorFaceDensity : EfStatus::kFloorFacePressure,
         dim, il, mask, (floor - x).narrow(axis, il, nf),
-        rho ? in[IDN] : perturb->pressure0 + perturb->pressure_delta, in[IDN]);
+        rho ? in[IDN] : perturb->pressure0 + perturb->pressure_delta, in[IDN],
+        x.narrow(axis, il, nf), face.narrow(axis, il, nf), side);
   };
   // Horizontal Cartesian sweeps need FP64 only for pressure cancellation.
   // On the sphere, only total pressure travels separately to the adjacent
@@ -333,7 +341,7 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
                          hydro.pmb->pcoord->options->type() == "cartesian")) {
     auto pressure = lr.select(1, IPR) + gauge;
     count_floor("face_floor.p", pressure, hydro.peos->options->pressure_floor(),
-                dim);
+                dim, lr.select(1, IDN), -1);
     pressure.clamp_min_(hydro.peos->options->pressure_floor());
     if (total_pressure) {
       *total_pressure = pressure;
@@ -342,7 +350,8 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
       lr.select(1, IPR).copy_(pressure - background);
     }
     count_floor("face_floor.rho", lr.select(1, IDN),
-                hydro.peos->options->density_floor(), dim);
+                hydro.peos->options->density_floor(), dim, lr.select(1, IDN),
+                -1);
     lr.select(1, IDN).clamp_min_(hydro.peos->options->density_floor());
     return lr;
   }
@@ -350,9 +359,11 @@ torch::Tensor reconstruct_faces(HydroImpl& hydro, FaceDir const& dir,
   for (int side : {ILT, IRT}) {
     lr[side][IPR] += gauge;
     count_floor("face_floor.p", lr[side][IPR],
-                hydro.peos->options->pressure_floor(), dim - 1);
+                hydro.peos->options->pressure_floor(), dim - 1, lr[side][IDN],
+                side);
     count_floor("face_floor.rho", lr[side][IDN],
-                hydro.peos->options->density_floor(), dim - 1);
+                hydro.peos->options->density_floor(), dim - 1, lr[side][IDN],
+                side);
     lr[side][IPR].clamp_min_(hydro.peos->options->pressure_floor());
     lr[side][IDN].clamp_min_(hydro.peos->options->density_floor());
   }

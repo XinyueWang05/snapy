@@ -453,8 +453,14 @@ class MeshBlockImpl : public torch::nn::Cloneable<MeshBlockImpl> {
   //! the same shape in FP64: the largest relative change of any attempt, and
   //! the sums of the volume-weighted changes (EfStatus::FloorKind)
   torch::Tensor _floor_size_totals, _floor_amount_totals;
-  //! [2]: the block's mass and |energy| at the start of its first step
+  //! [3]: the block's mass, |energy| and pressure x volume at the start of its
+  //! first step
   torch::Tensor _floor_reference;
+  //! EfStatus::FloorCell and FloorStep: the run's [accepted, rejected] worst
+  //! cells per state, one attempt's sums per cell and the run's worst of them
+  torch::Tensor _floor_cell_totals, _floor_steps, _floor_step_totals;
+  //! int64 [2]: accepted steps, rejected attempts
+  torch::Tensor _floor_attempts;
   bool _floor_referenced = false;
   //! whether this attempt's record holds anything, from decide_retry's one
   //! host read; unset when that did not run (redo off)
@@ -469,7 +475,12 @@ class MeshBlockImpl : public torch::nn::Cloneable<MeshBlockImpl> {
   //! block's)"; the input state is "input"
   std::string floor_text(torch::Tensor const& counts,
                          torch::Tensor const& sizes,
-                         torch::Tensor const& amounts) const;
+                         torch::Tensor const& amounts,
+                         torch::Tensor const& cells) const;
+  //! "w_pressure 5.0e+01 Pa = 5.6e-04 of its own value; ...": the largest sum
+  //! in one cell over a step; amounts (undefined: none) adds the run's total
+  std::string floor_step_text(torch::Tensor const& steps,
+                              torch::Tensor const& amounts) const;
   //! S-K4: this block's chemistry adapter (null: none registered)
   std::shared_ptr<ChemistrySource> _chemistry;
   //! K.rst 3.5: the ThermoY prepared for the interior shape (idempotent) and

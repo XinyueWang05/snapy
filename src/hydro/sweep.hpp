@@ -69,11 +69,14 @@ void post_face_floors(ReconstructImpl const& recon, RegisterMonitor& monitor,
 //! [2, nc3, nc2, nc1], narrowed along dim to the faces from lo on. cells: the
 //! scale's row, the smaller magnitude beside the face (undefined: 1, for a
 //! mass fraction). The sums weight a face with the volume of the cell above
-//! it, a mass fraction also with the smaller density beside it.
+//! it, a mass fraction also with the smaller density beside it. value, face:
+//! the face's own value and total density before the floor; side: ILT or IRT,
+//! or -1 for both.
 void record_face_sizes(HydroImpl const& hydro, EfStatus::Floor f, int dim,
                        int64_t lo, torch::Tensor const& mask,
                        torch::Tensor const& change, torch::Tensor const& cells,
-                       torch::Tensor const& density);
+                       torch::Tensor const& density, torch::Tensor const& value,
+                       torch::Tensor const& face, int side = -1);
 //! C5: the solver's events of its last solve (riemann.pstar_clamp,
 //! riemann.llf)
 void post_riemann_events(RiemannSolverImpl const& solver,

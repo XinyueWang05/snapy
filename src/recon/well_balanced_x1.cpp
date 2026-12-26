@@ -115,6 +115,12 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
   auto wtmp = recon.forward(
       policy->fp32() ? policy->cast(Quantity::kFlux, wx1) : wx1, DIM1,
       /*floor=*/false);
+  if (!recon.floored.empty()) {  // the faces' totals: the reference put back
+    auto& face = recon.floored_density;
+    int64_t lo = recon.pinterp1->stencils() / 2 + 1;  // il of the forward
+    face =
+        face + torch::stack({dsf[ILT], dsf[IRT]}).narrow(-1, lo, face.size(-1));
+  }
   post_face_floors(recon, monitor, DIM1, density, {});
 
   if (!narrow_input) {
@@ -184,11 +190,16 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
     monitor.count("face_floor.p", fallback(okl));
     monitor.count("face_floor.p", fallback(okr));
     auto cells = split ? pressure0 + pressure_delta : pressure;
-    for (auto const& [ok, p] : {std::pair{okl, pl}, {okr, pr}})
+    for (int s : {ILT, IRT}) {
+      auto const& p = s == ILT ? pl : pr;
+      auto faces = [&](torch::Tensor const& x) {
+        return x.narrow(-1, is, iu + 2 - is);
+      };
       record_face_sizes(*recon.phydro, EfStatus::kFloorFacePressure, DIM1, is,
-                        fallback(ok),
-                        (psf_lo - p).abs().narrow(-1, is, iu + 2 - is), cells,
-                        density);
+                        fallback(s == ILT ? okl : okr),
+                        faces((psf_lo - p).abs()), cells, density, faces(p),
+                        faces(wtmp[s][IDN] + dsf[s]), s);
+    }
   }
   if (split) {
     wtmp[ILT][IPR].copy_(torch::where(
@@ -215,12 +226,14 @@ torch::Tensor WellBalancedX1::forward(torch::Tensor wx1,
   auto rho_below =
       torch::cat({density.narrow(-1, 0, 1), density.narrow(-1, 0, n1 - 1)}, -1);
   if (counts)
-    for (auto const& [ok, r, put] :
-         {std::tuple{dkl, dl, rho_below}, {dkr, dr, density}})
+    for (int s : {ILT, IRT}) {
+      auto const& r = s == ILT ? dl : dr;
+      auto own = r.narrow(-1, is, iu + 2 - is);
+      auto put = (s == ILT ? rho_below : density).narrow(-1, is, iu + 2 - is);
       record_face_sizes(*recon.phydro, EfStatus::kFloorFaceDensity, DIM1, is,
-                        fallback(ok),
-                        (put - r).abs().narrow(-1, is, iu + 2 - is), density,
-                        density);
+                        fallback(s == ILT ? dkl : dkr), (put - own).abs(),
+                        density, density, own, own, s);
+    }
   wtmp[ILT][IDN].copy_(torch::where(dkl, dl, rho_below));
   wtmp[IRT][IDN].copy_(torch::where(dkr, dr, density));
   // consistent-temperature closure on the restored faces: FP64 state only
