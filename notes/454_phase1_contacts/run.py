@@ -147,6 +147,13 @@ class Column:
         q = self.buf["hydro.F1"][s[0], s[1], s[2]]
         return q[..., NG : NG + self.get("hydro_u").shape[-1] + 1].numpy().copy()
 
+    def net_flux_stats(self):
+        """Four counters of design A's solve, summed by snapy from the start of
+        the step; README.md defines them. NaN with the key off: main's solve has
+        no such counters, and zero would read as "no cut"."""
+        q = self.buf.get("hydro.icorr.net_flux_stats")
+        return np.full(4, np.nan) if q is None else q.numpy().copy()
+
     def temperature(self):
         w = self.eos.compute("U->W", (self.state[0]["hydro_u"].clone(),))
         return self.eos.compute("W->T", (w,))[self.cells[1:]].numpy().copy()
@@ -191,7 +198,7 @@ def march(args):
     c = Column(cfg, used, args.rule != "off" and args.closure == "off", start(cfg, args), args)
     meta = metadata(args, {"deck-used.yaml": used})
     n = round(args.time / args.dt) if args.full else args.steps
-    rows, keep = [], {k: [] for k in ("stage_u", "stage_f1", "u", "w", "temperature")}
+    rows, keep = [], {k: [] for k in ("stage_u", "stage_f1", "stage_net_flux_stats", "u", "w", "temperature")}
     keep.update({"floor_" + k: [] for k in FLOORS})
     first = {"start_u": c.get("hydro_u"), "start_w": c.start["hydro_w"][c.cells].numpy().copy()}
     first.update({"ends_" + k[-1]: torch.cat((q[..., :NG], q[..., -NG:]), -1).numpy() for k, q in c.start.items()})
@@ -201,13 +208,14 @@ def march(args):
         while left > 0:
             attempt += 1
             c.mesh.set_cycle(cycle + 1)
-            u, f = [], []
+            u, f, stats = [], [], []
             for s in range(3):
                 c.stage(dt, s)
                 u.append(c.get("hydro_u"))
                 f.append(c.faces())
+                stats.append(c.net_flux_stats())
             redo = int(c.mesh.check_redo(c.state))
-            for key, q in (("stage_u", np.stack(u)), ("stage_f1", np.stack(f)), ("u", c.get("hydro_u")),
+            for key, q in (("stage_u", np.stack(u)), ("stage_f1", np.stack(f)), ("stage_net_flux_stats", np.stack(stats)), ("u", c.get("hydro_u")),
                            ("w", c.get("hydro_w")), ("temperature", c.temperature())):
                 keep[key].append(q)
             for key in FLOORS:
