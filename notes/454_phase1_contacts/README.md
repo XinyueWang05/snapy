@@ -14,7 +14,7 @@
 | `decks/c2.yaml`, `c3.yaml`, `c4.yaml`, `c7.yaml`, `c7_slab.yaml` | the decks: the C1 deck with `implicit-scheme: 1`, `face-event-counts: true` and R's values. As written: rule D, closure on |
 | `run.py` | sets the arm, builds the starting state, steps, saves. Prints no result |
 | `check.py` | checks saved names, shapes, types and the starting state |
-| `wall.py` | the wall term for K1's vertical momentum. **PROPOSED, waiting for agreement by Sihe and Xinyue** |
+| `wall.py` | the wall term for K1's vertical momentum. **PROPOSED, NOT AGREED.** No script here calls it |
 
 `dynamics/acoustic-filter` (R 16) and `vic-cancel-counterflow` (R 39) are absent in every deck, and `run.py` stops if one is set.
 
@@ -35,7 +35,7 @@ All arms use this one build. kintera 2.7.8.
 
 | Arm | Options | Status |
 |---|---|---|
-| closure on, rule D, P or B | `--rule D\|P\|B --closure on` | scored in C2 at -4 m/s, C3, C4 |
+| closure on, rule D, P or B | `--rule D\|P\|B --closure on` | D is scored in C2 at -4 m/s, C3 and C4; P and B are reported beside it (Q6) |
 | closure off, rule D, P or B | `--rule D\|P\|B --closure off` | **TEST ONLY** (R 12), set by an explicit Python call. C3 is judged against it; C2 and C4 report it |
 | main | `--rule off --closure off` | the design A key off. It stands for main in the contacts (P2 265, O24). The closure stays off, because snapy refuses it with the key off (R 11) |
 
@@ -81,6 +81,7 @@ One directory per run: `run.npz` (or `cost.npz`), `meta.json` and the deck used.
 | `u`, `w`, `temperature` | K,7,1,1,384 (`temperature` K,1,1,384) | after the attempt, temperature from snapy's own equation of state. After a rejection, the restored start of the step | R 23, 25, 27 |
 | `stage_u` | K,3,7,1,1,384 | after each stage, before the accept or reject decision | R 43, 45 |
 | `stage_f1` | K,3,7,1,1,385 | the register's x1 flux of each stage on all faces, per area and second; the first and last are the ends | R 43, 45 |
+| `stage_f1_solve` | K,3,2,1,1,385 | the part of `stage_f1` that design A's solve added, same faces and units: row 0 dry gas (H2), row 1 the sum over H2, He and H2O. NaN with the key off, see below | DR section 4 |
 | `stage_net_flux_stats` | K,3,4 | four counters of design A's solve after each stage, see below. FP64; NaN in every entry with the key off | Q7 |
 | `floor_counts`, `_sizes`, `_amounts`, `_cells`, `_steps`, `_partial` | K first | the floor record of each attempt | R 49-61 |
 | `floor_totals`, `_size_totals`, `_amount_totals`, `_cell_totals`, `_step_totals`, `_partial_totals`, `_attempts`, `_reference` | first index: accepted, rejected; `_reference` is mass, energy, pressure x volume at the start | the record over the run, zeros included (P2 257) | R 49-61 |
@@ -101,7 +102,15 @@ The columns of the floor arrays are in `docs/user_guide/execution.rst` of the pr
 - A column whose solve fails is not counted (C 365-368, 381-384). The step is then rejected.
 - **Key off:** the buffer does not exist, so the array is NaN. It is not zero, which would read as "no cut". Main's own clamp is in the floor record.
 
-`meta.json`: arm, TEST ONLY label, prototype SHA, build options (text given by the user), package versions, SHA-256 of the libraries, deck, deck used and driver, filter state, every setting, and how the run ended.
+**`stage_f1_solve` and the one-transfer count.** DR section 4 (read at jihenghu/snapy `1da64a77f5219965374c21cd7130ef0aca1c5db1`, lines 93-107) counts faces with two opposing gas transfers. It does not say whether the contact runs are counted: line 93 points to test T6, and line 167 reports T1 to T6 apart from the phase 1 lines. **That question is open.** The files hold what the driver can read:
+
+- F_n, the final transfer of each gas: rows 0, 5 and 6 of `stage_f1`, times dt.
+- The explicit transfer of H2: row 0 of `stage_f1` minus row 0 of `stage_f1_solve`. The explicit sum over the gases: rows 0 + 5 + 6 minus row 1. From the prototype's buffers `hydro.K_vic_mass_dry_1` and `hydro.K_vic_mass_total_1` (C 457, 466).
+- **Missing: the explicit transfers of He and H2O one by one,** which the scale X needs. The solve holds them in a private member without a buffer (`_nf_total`, C 205). Also missing is the solve's own net transfer F: `K_vic_mass_total_1` is formed from the gas transfers (C 443), so it is no independent check of their sum.
+
+**PROPOSED:** if the contact runs are to be counted, He and H2O can be recomputed afterwards, without a solver change: one explicit evaluation of each saved stage state in a block with `implicit-scheme: 0`. X only sets the threshold, so the round-off of that rebuild (below) does not matter for it. Not done here, and tested for H2 and the sum only.
+
+`meta.json`: `status` (a short run says SHORT and unscored; a full-length one says FULL and that the driver computed no score), arm, TEST ONLY label, prototype SHA, build options (text given by the user), package versions, SHA-256 of the libraries, deck, deck used and driver, filter state, every setting, and how the run ended.
 
 `cost.npz` (C7): `stage_ns` [rounds, 3] and `redo` [rounds, 3] for closure on, closure off, closure off again; `load` [rounds, 3], the machine's load averages; `saved_u`, `saved_w`, the common state with ghost cells; the floor totals of each arm. Raw times only. The order of the three rotates each round, and each arm takes one untimed step first. The clock covers stage 1 of 3; writing the ends and restoring the state are outside it.
 
@@ -117,14 +126,14 @@ Each is a visible setting or a line in `run.py`. **None is decided here.**
 | Q4 | C3 and C4: number of layers, columns, ends, balance, sign of the drift | 384 x 500 m, one column, reflecting ends, 348 K, balanced by `snapy.balance_column`, drift downward | S3 64 and 66 (384 x 500 m, `balance_column`, `w[1] = -drift + noise`). P2 372 says the decks are built from the C1 deck, which has closed ends. R 43 needs closed columns for K1 | deck, `start()` |
 | Q5 | What follows a rejected step | stop, and record the step | R 25: "A run that ends before step 20 does not pass C3". The rule names fixed steps. Halving, as snapy's own loop does, would change them. For main it could be added as a second, labelled run | `--on-reject stop\|halve` |
 | Q6 | Whether P and B decide anything | all three are run; the verdict line of each case is D's, P and B are reported beside it | D is provisional (P2 102). If O5 changes the rule, the runs exist already | `--rule` |
-| Q7 | How the wall pressure of the implicit solve enters K1's vertical momentum | compute it from the saved stage states with the solve's wall row, and agree the formula before the first scored run | `stage_f1` holds only the explicit part for vertical momentum and energy: the solve books its own part as cell amounts (`src/implicit/vic_net_flux.cpp:467-474` at the prototype), and no buffer gives it at the walls. A formula is **PROPOSED** below, "Wall term". Mass, m2, m3, E + P and K2 do not need it | none |
+| Q7 | How the wall pressure of the implicit solve enters K1's vertical momentum | compute it from the saved stage states with the solve's wall row, and agree the formula before the first scored run | `stage_f1` holds only the explicit part for vertical momentum and energy: the solve books its own part as cell amounts (`src/implicit/vic_net_flux.cpp:467-474` at the prototype), and no buffer gives it at the walls. A formula with its limitation is below, "Wall term": **PROPOSED, NOT AGREED**, so K1's vertical momentum stays "not run". Mass, m2, m3, E + P and K2 do not need it | none |
 | Q8 | C7: wind sign, stage, and which arm makes the saved state | -4 m/s, stage 1, closure on for the 10 warm-up steps | R 23 scores downward; DR 201 still says "4 m/s". DR 202: "after 10 warm-up steps; one full stage timed" does not say which | `--warm-arm`, `--warm` |
 | Q9 | Status of the main arm in C2 to C4 | reported, not scored, with the step at which it is rejected | R scores these lines with the key on only. In the trials most main runs were rejected at once (below) | `--rule off` |
 | Q10 | Size of the 2-D slab | 384 x 64 cells, 100 km wide each, identical columns | S3 61 timed 384 x 64; the C1 deck's x2 extent is 6400 km | `decks/c7_slab.yaml` |
 
 ## Wall term (Q7)
 
-**PROPOSED, waiting for agreement by Sihe and Xinyue.** Until then K1's vertical momentum is "not run". `wall.py` holds the same formula. It is for the design A key on, not for main.
+**PROPOSED, NOT AGREED.** It waits for Sihe and Xinyue. Until then K1's vertical momentum is "not run", and no script here computes, prints or plots it on the contact decks. `wall.py` holds the same formula as functions only. It is for the design A key on, not for main.
 
 Per unit horizontal area of one column, x1 upward, SI units. Each stage has weights w0, w1, w2 (`rk3_weights`) and the implicit step h = w2 dt. u0 = the step's start, u_in = the stage's input, u_out = `stage_u`.
 
@@ -156,8 +165,14 @@ F = row 1 of `stage_f1` at the end faces, the explicit wall pressure included; g
 
 ## Checks made
 
-The checks below were made with `run.py` and `check.py` at `ea348c8f361ed8f6e0d2f4d9991bcb0a58be7294`, before `stage_net_flux_stats` was added. The new array was tested on separate 32-layer columns only: 11 runs, all 28 older arrays bitwise the same as from the old `run.py`. No deck here has been run with it.
+**With the files as they are now** (status text, `stage_net_flux_stats`, `stage_f1_solve`), same build as below, no temperature error, growth, conservation, timing or cut count read:
 
+- Six short runs, 3 steps each (2 rounds for C7), pass `check.py`: C2 `--rule D --closure on --wind=-4 --dt 27.5`; C2 `--rule P --closure off --wind=-4 --dt 110`; C3 `--rule B --closure on --lower 0.8 --g=-10 --seed 1`; C4 `--rule D --closure on --dt 110`; C4 `--rule off --closure off --dt 27.5`; C7 `--rule D --rounds 2`.
+- Every array that the `run.py` of `ea348c8f361ed8f6e0d2f4d9991bcb0a58be7294` saved is bitwise the same in all six: 28 of 28 in C2 to C4, 27 of 27 in C7. C7's clock times and machine load were not compared.
+- `check.py` refuses eight files made wrong on purpose (wrong status text, wrong `stage_f1_solve`).
+- `stage_f1_solve`, on the separate 32-layer column only, rules D, P and B, closure on and off, 3 steps: `stage_f1` minus it equals the explicit flux of a second block without the solve, for H2 and for the sum of the gases, to 6.3e-16 of the largest transfer (limit 1e-12) when that block gets the same input bit for bit. When its input is rebuilt from the saved `stage_u`, the gap is 2.6e-12 to 4.6e-12, above that limit.
+
+**The checks below were made at `ea348c8f361ed8f6e0d2f4d9991bcb0a58be7294`** and not repeated in full.
 
 Clean build of the prototype (package `3.2.18.dev18+gf3ced0a`), kintera 2.7.8, torch 2.10.0, one thread per run, CPU, 2026-12-26. All trials are unscored; no temperature error, growth, conservation or timing was computed or read.
 

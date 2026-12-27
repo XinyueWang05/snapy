@@ -19,7 +19,7 @@ def shapes(a, nx2):
     k = len(a["step"])
     cell, tail = (7, 1, nx2, N), {"counts": (4, 14), "sizes": (4, 14), "amounts": (4, 14), "cells": (4, 14, 5), "steps": (14, 5), "partial": (3,)}
     want = {"start_u": cell, "start_w": cell, "ends_u": (7, 1, nx2, 6), "ends_w": (7, 1, nx2, 6)}
-    want.update({"stage_u": (k, 3) + cell, "stage_f1": (k, 3, 7, 1, nx2, N + 1), "stage_net_flux_stats": (k, 3, 4), "u": (k,) + cell, "w": (k,) + cell, "temperature": (k,) + cell[1:]})
+    want.update({"stage_u": (k, 3) + cell, "stage_f1": (k, 3, 7, 1, nx2, N + 1), "stage_f1_solve": (k, 3, 2, 1, nx2, N + 1), "stage_net_flux_stats": (k, 3, 4), "u": (k,) + cell, "w": (k,) + cell, "temperature": (k,) + cell[1:]})
     want.update({"floor_" + n: (k,) + s for n, s in tail.items()})
     want.update({n: (k,) for n in ("step", "attempt", "dt", "time", "redo")})
     return {**want, **totals("")}
@@ -41,9 +41,32 @@ def counters(q, rule):
     assert (np.diff(q, axis=1) >= 0).all(), "stage_net_flux_stats falls within a step"
 
 
+def added(q, redo, rule):
+    """The solve's added transfers are NaN exactly with the key off and zero on
+    the two end faces, which keep the explicit flux. Prints none of them."""
+    if rule == "off":
+        assert np.isnan(q).all(), "stage_f1_solve must be NaN with the key off"
+        return
+    q = q[redo == 0]
+    assert np.isfinite(q).all() and (q[..., [0, -1]] == 0).all(), "stage_f1_solve: not finite, or not zero on an end face"
+
+
+def length(meta, s):
+    """The status line says short or full as the settings do, and never "scored"."""
+    if s["case"] == "C7":
+        full, early = s["rounds"] >= 20 and s["warm"] == 10, False
+    else:
+        full, early = s["full"], meta["ended"] != "all steps taken"
+    text = "DRAFT. FULL length" if full else "DRAFT. SHORT run"
+    assert meta["status"].startswith(text), meta["status"]
+    assert meta["status"].endswith("no score computed by the driver" if full else ": unscored"), meta["status"]
+    assert ("ended early" in meta["status"]) == (full and early), meta["status"]
+
+
 def check(path):
     meta = json.load(open(os.path.join(path, "meta.json")))
     s = meta["settings"]
+    length(meta, s)
     if s["case"] == "C7":
         a = np.load(os.path.join(path, "cost.npz"))
         nx2 = 64 if "slab" in meta["deck"] else 1
@@ -65,6 +88,7 @@ def check(path):
         assert a[k].dtype == (np.int64 if integer else np.float64), (k, a[k].dtype)
     if w is not None:
         counters(a["stage_net_flux_stats"], s["rule"])
+        added(a["stage_f1_solve"], a["redo"], s["rule"])
         y = np.where(np.arange(N) < N // 2, s["lower"], 0.05)
         assert (w[6] == y).all() and (w[2:4] == 0).all()  # contact on the face below layer 192, no x2 or x3 velocity
         mole = np.array([1 - w[5] - w[6], w[5]]) / MU[:2, None]

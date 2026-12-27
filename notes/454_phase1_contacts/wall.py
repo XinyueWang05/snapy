@@ -1,4 +1,6 @@
-"""PROPOSED, waiting for agreement by Sihe and Xinyue. Not used by run.py or check.py.
+"""PROPOSED, NOT AGREED (Sihe and Xinyue). Not used by run.py or check.py, and it does
+nothing when started. Do not use it on the contact decks until it is agreed: K1's
+vertical momentum stays "not run".
 
 Implicit wall term of design A's column solve, from saved states only; README.md,
 "Wall term", has the formula. WRONG in a stage where the transfer limit cuts a

@@ -25,6 +25,7 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROTOTYPE = "f3ced0af4fbdfe593174af89bb7ae1f2b8123c47"
 RULES = {"D": "donor", "P": "flux-recon", "B": "recon", "off": "off"}
+RULE_ROUNDS, RULE_WARM = 20, 10  # C7: R line 37, DR line 202
 NG, DZ, T0, P0 = 3, 500.0, 348.0, 1.0e5
 # as in the C1 deck's starting state, tests/test_consistent_temperature.py:57-59
 RU = 8.314462618
@@ -154,6 +155,17 @@ class Column:
         q = self.buf.get("hydro.icorr.net_flux_stats")
         return np.full(4, np.nan) if q is None else q.numpy().copy()
 
+    def solve_transfers(self):
+        """What design A's solve added to stage_f1 on the same faces: row 0 the dry
+        gas (H2), row 1 the sum over all gases. stage_f1 minus this is the explicit
+        transfer. NaN with the key off. snapy keeps no such part for He and H2O."""
+        n = self.get("hydro_u").shape[-1] + 1
+        s = self.cells
+        if "hydro.icorr.net_flux_stats" not in self.buf:
+            return np.full((2,) + self.get("hydro_u").shape[1:3] + (n,), np.nan)
+        q = [self.buf["hydro.K_vic_mass_" + k + "_1"][0, s[1], s[2], NG : NG + n] for k in ("dry", "total")]
+        return torch.stack(q).numpy().copy()
+
     def temperature(self):
         w = self.eos.compute("U->W", (self.state[0]["hydro_u"].clone(),))
         return self.eos.compute("W->T", (w,))[self.cells[1:]].numpy().copy()
@@ -173,6 +185,16 @@ def package():
                 numpy=np.__version__, python=platform.python_version(), libraries_sha256=libs)
 
 
+def status(full, length, ended, done):
+    """Says how long the run was. No run is called scored here: this driver
+    computes no score, and whether a run counts is decided elsewhere."""
+    if not full:
+        return f"DRAFT. SHORT run, {length}: unscored"
+    if ended != done:
+        return f"DRAFT. FULL length asked, {length}, but it ended early: no score computed by the driver"
+    return f"DRAFT. FULL length, {length}: no score computed by the driver"
+
+
 def metadata(args, decks):
     pack = package()
     local = pack["snapy"].partition("+")[2]
@@ -182,7 +204,7 @@ def metadata(args, decks):
             sys.exit(text + "; --other-build overrides")
         print("WARNING:", text)
     settings = {k: v for k, v in vars(args).items() if k not in ("out", "deck", "list", "record_build")}
-    return dict(status="DRAFT, unscored", label="TEST ONLY" if args.rule != "off" and args.closure == "off" else "",
+    return dict(status="", label="TEST ONLY" if args.rule != "off" and args.closure == "off" else "",
                 arm=arm_text(args.rule, args.closure), prototype=PROTOTYPE, build_options=args.record_build,
                 package=pack, deck=os.path.basename(args.deck), deck_sha256=sha256(args.deck),
                 deck_used={k: sha256(v) for k, v in decks.items()}, driver_sha256=sha256(__file__),
@@ -198,7 +220,7 @@ def march(args):
     c = Column(cfg, used, args.rule != "off" and args.closure == "off", start(cfg, args), args)
     meta = metadata(args, {"deck-used.yaml": used})
     n = round(args.time / args.dt) if args.full else args.steps
-    rows, keep = [], {k: [] for k in ("stage_u", "stage_f1", "stage_net_flux_stats", "u", "w", "temperature")}
+    rows, keep = [], {k: [] for k in ("stage_u", "stage_f1", "stage_f1_solve", "stage_net_flux_stats", "u", "w", "temperature")}
     keep.update({"floor_" + k: [] for k in FLOORS})
     first = {"start_u": c.get("hydro_u"), "start_w": c.start["hydro_w"][c.cells].numpy().copy()}
     first.update({"ends_" + k[-1]: torch.cat((q[..., :NG], q[..., -NG:]), -1).numpy() for k, q in c.start.items()})
@@ -208,14 +230,15 @@ def march(args):
         while left > 0:
             attempt += 1
             c.mesh.set_cycle(cycle + 1)
-            u, f, stats = [], [], []
+            u, f, added, stats = [], [], [], []
             for s in range(3):
                 c.stage(dt, s)
                 u.append(c.get("hydro_u"))
                 f.append(c.faces())
+                added.append(c.solve_transfers())
                 stats.append(c.net_flux_stats())
             redo = int(c.mesh.check_redo(c.state))
-            for key, q in (("stage_u", np.stack(u)), ("stage_f1", np.stack(f)), ("stage_net_flux_stats", np.stack(stats)), ("u", c.get("hydro_u")),
+            for key, q in (("stage_u", np.stack(u)), ("stage_f1", np.stack(f)), ("stage_f1_solve", np.stack(added)), ("stage_net_flux_stats", np.stack(stats)), ("u", c.get("hydro_u")),
                            ("w", c.get("hydro_w")), ("temperature", c.temperature())):
                 keep[key].append(q)
             for key in FLOORS:
@@ -235,7 +258,7 @@ def march(args):
     for i, k in enumerate(("step", "attempt", "dt", "time", "redo")):
         out[k] = np.array([r[i] for r in rows], dtype=np.float64 if k in ("dt", "time") else np.int64)
     np.savez(os.path.join(args.out, "run.npz"), **first, **out)
-    meta.update(ended=ended, steps_asked=n, attempts=len(rows))
+    meta.update(status=status(args.full, f"{n} steps", ended, "all steps taken"), ended=ended, steps_asked=n, attempts=len(rows))
     return meta
 
 
@@ -282,7 +305,9 @@ def cost(args):
         out.update({f"floor_{k}_{name}": c.buf["floor_" + k].numpy().copy() for k in TOTALS})
     np.savez(os.path.join(args.out, "cost.npz"), **out)
     affinity = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
-    meta.update(ended="all rounds taken", columns=names, label="TEST ONLY for off_1 and off_2", pinned_cpus=affinity,
+    full = args.rounds >= RULE_ROUNDS and args.warm == RULE_WARM
+    length = f"{args.rounds} rounds after {args.warm} warm-up steps"
+    meta.update(status=status(full, length, "", ""), ended="all rounds taken", columns=names, label="TEST ONLY for off_1 and off_2", pinned_cpus=affinity,
                 arm=f"rule {args.rule}, closure on against closure off", cpus=os.cpu_count())
     if affinity and len(affinity) > 1:
         print("WARNING: the process is not pinned to one CPU (R line 37); start it with taskset -c N")
@@ -361,7 +386,7 @@ def main():
     meta = (cost if args.case == "C7" else march)(args)
     with open(os.path.join(args.out, "meta.json"), "w") as f:
         json.dump(meta, f, indent=1)
-    print(f"{args.case} {meta['arm']} {meta['label']}: {meta['ended']}; saved")
+    print(f"{args.case} {meta['arm']} {meta['label']}: {meta['ended']}; saved. {meta['status']}")
 
 
 if __name__ == "__main__":
