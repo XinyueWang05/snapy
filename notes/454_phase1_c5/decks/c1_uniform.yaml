@@ -1,0 +1,25 @@
+# DRAFT, not a scored deck yet. The C1 deck, tests/test_consistent_temperature.py:24-47, unchanged; used with
+# uniform vapour (R 32, P2 375). C = that file. Key-off only: scheme 0 is refused with the design A key (R 21).
+# As written: both keys off. run_c5.py adds the closure for R 32. No filter-on repeat: gravity is 0 (P2 375).
+reference-state: {Tref: 0., Pref: 100000.}                                # C:25
+species:                                                                  # C:26-29
+- {name: H2, composition: {H: 2}, cv_R: 2.5, phase: gas}
+- {name: He, composition: {He: 1}, cv_R: 1.5, phase: gas}
+- {name: H2O, composition: {H: 2, O: 1}, cv_R: 3., phase: gas}
+geometry:                                                                 # C:30-33
+  type: cartesian
+  bounds: {x1min: 0., x1max: 192000., x2min: 0., x2max: 6400000., x3min: 0., x3max: 1.}
+  cells: {nx1: 384, nx2: 1, nx3: 1, nghost: 3}
+distribute: {layout: slab, backend: gloo, nb2: 1, nb3: 1, blocks_per_process: 1}  # C:34
+dynamics:                                                                 # C:35-41
+  precision: float64
+  equation-of-state: {type: ideal-moist, density-floor: 1.e-10, pressure-floor: 1.e-10, limiter: true}
+  reconstruct:
+    vertical: {type: weno5, scale: true, shock: true}
+    horizontal: {type: weno5, scale: true, shock: true}
+  riemann-solver: {type: hllc}
+boundary-condition:                                                       # C:42-43
+  external: {x1-inner: reflecting, x1-outer: reflecting, x2-inner: periodic, x2-outer: periodic, x3-inner: periodic, x3-outer: periodic}
+integration: {type: rk3, cfl: 0.3, implicit-scheme: 0, nlim: -1, tlim: 1.e9, ncycle_out: 0, execution: eager}  # C:44
+forcing: {const-gravity: {grav1: 0.}}                                     # C:45, R 21 "g = 0"
+outputs: []                                                               # C:46

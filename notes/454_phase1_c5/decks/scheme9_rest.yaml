@@ -1,0 +1,27 @@
+# DRAFT, not a scored deck yet. Key-off check only (P2 316): make_mesh(12, "cpu", cfl=0.9) of
+# tests/test_acoustic_filter_rest.py:51-110, written out. A = that file. run_c5.py sets the filter key.
+reference-state: {Tref: 0.0, Pref: 100000.0}                              # A:55
+species:                                                                  # A:56-63
+- {name: dry, composition: {O: 0.4200039819342909, N: 1.560014790041652, Ar: 0.01}, cv_R: 2.5}
+geometry:                                                                 # A:64-75
+  type: cartesian
+  bounds: {x1min: 0.0, x1max: 29887.0, x2min: 0.0, x2max: 2316000.0, x3min: 0.0, x3max: 2316000.0}  # 12 x 193000 m
+  cells: {nx1: 26, nx2: 12, nx3: 12, nghost: 3}
+distribute: {layout: slab, verbose: false}                                # A:76
+dynamics:                                                                 # A:77-86
+  precision: float64
+  acoustic-filter: false                                                  # CHANGED: off and on, P2 316 (A:79 has true)
+  equation-of-state: {type: ideal-moist, limiter: false}
+  reconstruct:
+    vertical: {type: weno5, scale: false, shock: false}
+    horizontal: {type: weno5, scale: false, shock: false}
+  riemann-solver: {type: hllc}
+boundary-condition:                                                       # A:87-90
+  external: {x1-inner: reflecting, x1-outer: reflecting, x2-inner: periodic, x2-outer: periodic, x3-inner: periodic, x3-outer: periodic}
+integration:                                                              # A:91-97
+  type: rk3
+  cfl: 0.9                                                                # CHANGED, filter off and on: P2 316 (A:51 has 1.5)
+  implicit-scheme: 9
+  ncycle_out: 0
+  execution: eager
+forcing: {const-gravity: {grav1: -9.80616}}                               # A:98

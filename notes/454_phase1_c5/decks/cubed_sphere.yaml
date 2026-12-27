@@ -1,0 +1,32 @@
+# DRAFT, not a scored deck yet. Key-off check only (P2 318): start("cpu", "hllc", "weno5", False, True, 1,
+# hydro_precision="float64", perturbation=False) of tests/test_acoustic_sphere.py:24-76, written out. A = that file,
+# B = tests/test_pert_sphere.py, whose deck (lines 67-95) A:38-60 edits. run_c5.py sets the filter key.
+reference-state: {Tref: 0.0, Pref: 100000.0}                              # B:68
+species:                                                                  # B:69-70
+- {name: dry, composition: {O: 0.42, N: 1.56, Ar: 0.01}, cv_R: 2.5}
+geometry:                                                                 # B:71-76; A:47-48 (split 1)
+  type: gnomonic-equiangle
+  bounds: {x1min: 6371000.0, x1max: 6395000.0, x2min_pi: -0.25, x2max_pi: 0.25, x3min_pi: -0.25, x3max_pi: 0.25}
+  cells: {nx1: 8, nx2: 8, nx3: 8, nghost: 3}
+distribute: {layout: cubed-sphere, nb2: 1, nb3: 1, blocks_per_process: 6, verbose: false}  # B:77-78; A:49-51
+dynamics:                                                                 # B:79-88 without perturbation and reference-column (A:58-60)
+  equation-of-state: {type: ideal-moist, limiter: false, density-floor: 1.0e-10, pressure-floor: 1.0e-10}
+  reconstruct:
+    vertical: {type: weno5, scale: false, shock: false}                   # A:43
+    horizontal: {type: weno5, scale: false, shock: false}                 # A:44
+  riemann-solver: {type: hllc}                                            # A:42
+  precision: float64                                                      # A:40
+  acoustic-filter: false                                                  # A:41, off and on: P2 318
+boundary-condition:                                                       # B:89-91
+  external: {x1-inner: reflecting, x1-outer: reflecting, x2-inner: custom, x2-outer: custom, x3-inner: custom, x3-outer: custom}
+integration:                                                              # B:92-93
+  type: rk3
+  cfl: 1.2                                                                # A:36 and 52, filter off and on: P2 318
+  implicit-scheme: 1                                                      # A:53, P2 318
+  nlim: -1
+  tlim: 1000000000000.0
+  ncycle_out: 0
+  execution: eager                                                        # A:45
+  execution-strict: false                                                 # A:46
+  implicit-precision: auto                                                # A:57
+forcing: {const-gravity: {grav1: -9.8}}                                   # B:94

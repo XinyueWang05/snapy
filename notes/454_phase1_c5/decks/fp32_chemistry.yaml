@@ -1,0 +1,55 @@
+# DRAFT, not a scored deck yet. Key-off check only (P2 319): run("cpu", "float32", False, True) of
+# tests/test_perturbation_kinetics.py:14-66, written out. K = that file, S = tests/test_sk4_chemistry_source.py,
+# M = tests/test_sk4_mesh_chemistry.py, J = examples/jupiter_crm.yaml. run_c5.py sets the filter key.
+# This is a separate case from robert (P2 347). One MeshBlock without a Mesh, with chemistry (K:32-34).
+reference-state: {Tref: 0.0, Pref: 1.e5}                                  # J:1-3
+species:                                                                  # J:5-43, chosen by S:33-34. u0_R is not 0: README, "K1 and K2"
+- {name: dry, composition: {H: 1.5, He: 0.15}, cv_R: 2.5}
+- {name: H2O, composition: {H: 2, O: 1}, cv_R: 2.5, u0_R: 0.0}
+- {name: NH3, composition: {N: 1, H: 3}, cv_R: 2.5, u0_R: 0.0}
+- {name: H2O(l), composition: {H: 2, O: 1}, cv_R: 9.0, u0_R: -3430.0}
+- {name: "H2O(l,p)", composition: {H: 2, O: 1}, cv_R: 9.0, u0_R: -3430.0}
+- {name: NH3(s), composition: {N: 1, H: 3}, cv_R: 9.0, u0_R: -5520.0}
+- {name: "NH3(s,p)", composition: {N: 1, H: 3}, cv_R: 9.0, u0_R: -5520.0}
+geometry:                                                                 # S:38-43
+  type: cartesian
+  bounds: {x1min: 0.0, x1max: 200000.0, x2min: 0.0, x2max: 20000.0, x3min: 0.0, x3max: 20000.0}
+  cells: {nx1: 24, nx2: 8, nx3: 4, nghost: 3}                             # nx2 8: M, deck()
+distribute: {layout: slab, nb2: 1, nb3: 1}                                # S:44, nb2 1: K:15
+dynamics:
+  equation-of-state: {type: ideal-moist, density-floor: 1.0e-10, pressure-floor: 1.0e-10, limiter: true, max-iter: 20, ftol: 1.0e-06}  # J:79-85
+  reconstruct:                                                            # J:87-89
+    vertical: {type: weno5, scale: true, shock: true}
+    horizontal: {type: weno5, scale: true, shock: true}
+  riemann-solver: {type: hllc}                                            # S:46
+  precision: float32                                                      # S:46, K:15
+  perturbation: true                                                      # K:18
+  acoustic-filter: false                                                  # K:19, off and on: P2 319
+  reference-column: {pressure: 10000000.0, temperature: [400.0], mass-fractions: {H2O: [0.01], NH3: [0.001]}}  # K:20-25
+boundary-condition:                                                       # J:94-101
+  external: {x1-inner: reflecting, x1-outer: reflecting, x2-inner: reflecting, x2-outer: reflecting, x3-inner: reflecting, x3-outer: reflecting}
+integration:                                                              # J:103-109, S:47, K:26
+  type: rk3
+  cfl: 1.0
+  implicit-scheme: 9
+  nlim: -1
+  tlim: 100.e5
+  ncycle_out: 0
+  execution: eager
+outputs: []                                                               # S:54
+forcing:                                                                  # S:48-51
+  const-gravity: {grav1: -24.79}
+  bot-heat: {flux: 100.0, depth: 3}
+  top-cool: {flux: -100.0, depth: 3}
+  diffusion: {kappa_iso: 10.0, nu_iso: 10.0}
+sedimentation:                                                            # S:52-53
+  radius: {}
+  density: {}
+  const-vsed: {"H2O(l,p)": -20.0, "NH3(s,p)": -20.0}
+reactions:                                                                # J, chosen by S:35-37
+- {equation: "H2O => H2O(l)", type: nucleation, rate-constant: {formula: h2o_ideal}}
+- {equation: "H2O(l) => H2O(l,p)", type: coagulation, rate-constant: {A: 0.001, b: 0, Ea_R: 0.0}}
+- {equation: "H2O(l,p) => H2O", type: evaporation, rate-constant: {formula: h2o_ideal, diff_c: 2.0e-05, diff_T: 1.75, diff_P: -1.0, vm: 1.8e-05, diameter: 0.0001}}
+- {equation: "NH3 => NH3(s)", type: nucleation, rate-constant: {formula: nh3_ideal}}
+- {equation: "NH3(s) => NH3(s,p)", type: coagulation, rate-constant: {A: 0.001, b: 0, Ea_R: 2.0}}
+- {equation: "NH3(s,p) => NH3", type: evaporation, rate-constant: {formula: nh3_ideal, diff_c: 2.0e-05, diff_T: 1.75, diff_P: -1.0, vm: 2.08e-05, diameter: 0.0001}}

@@ -1,0 +1,28 @@
+# DRAFT, not a scored deck yet. The small dry deck of R 33, named in P2 360-367: examples/jupiter_crm_dry.yaml
+# with only the lines marked CHANGED. J = that file. As written: both keys off. run_c5.py adds the arm.
+reference-state: {Tref: 0., Pref: 1.e5}                                   # J:1-3
+species:                                                                  # J:5-8
+- {name: dry, composition: {H: 1.5, He: 0.15}, cv_R: 2.5}
+geometry:
+  type: cartesian                                                         # J:11
+  bounds: {x1min: 0., x1max: 300.e3, x2min: 0., x2max: 2400.e3, x3min: 0., x3max: 2400.e3}  # J:13-19
+  cells: {nx1: 60, nx2: 24, nx3: 1, nghost: 3}                            # CHANGED, P2 362 (J:22-24 has 100, 200, 200)
+distribute: {layout: slab, nb2: 1, nb3: 1, verbose: false}                # CHANGED, P2 363 (J:29-30 has 2, 2)
+dynamics:
+  equation-of-state: {type: ideal-moist, density-floor: 1.e-10, pressure-floor: 1.e-10, limiter: true, max-iter: 10, ftol: 1.e-6}  # J:34-40
+  reconstruct:
+    vertical: {type: weno5, scale: true, shock: true}                     # J:43
+    horizontal: {type: weno5, scale: true, shock: true}                   # J:44
+  riemann-solver: {type: hllc}                                            # J:46-47
+boundary-condition:                                                       # J:49-56
+  external: {x1-inner: reflecting, x1-outer: reflecting, x2-inner: periodic, x2-outer: periodic, x3-inner: periodic, x3-outer: periodic}
+integration:
+  type: rk3                                                               # J:59
+  cfl: 0.45                                                               # J:60, kept: P2 367
+  implicit-scheme: 1                                                      # J:61
+  nlim: -1                                                                # J:62
+  tlim: 100.e5                                                            # J:63
+  ncycle_out: 1                                                           # J:64
+outputs: []                                                               # CHANGED, P2 364 "outputs reduced" (J:66-74)
+forcing: {const-gravity: {grav1: -22.}}                                   # J:76-78, kept: P2 367
+problem: {Ps: 100.e5, Ts: 600., Tmin: 110., xH2O: 3.e-3, xNH3: 3.2e-4, xH2S: 1.e-5}  # J:80-86, read by run_c5.py for the start; no vapour species, so xH2O to xH2S do nothing

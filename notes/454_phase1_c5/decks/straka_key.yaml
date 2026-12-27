@@ -1,0 +1,33 @@
+# DRAFT, not a scored deck yet. examples/straka.yaml with the smallest change for the design A key:
+# "ideal-moist with one dry species, HLLC, scheme 1, no scalar block" (R 33, P2 356).
+# E = examples/straka.yaml. Lines marked CHANGED differ from it; its scalar (E:45-47, R 33) and outputs blocks are left out.
+# As written: both keys off. run_c5.py adds the arm. acoustic-filter and vic-cancel-counterflow are ABSENT.
+reference-state: {Tref: 0., Pref: 1.e5}                                   # CHANGED, needed by a species list: as examples/jupiter_crm_dry.yaml:1-3
+species:                                                                  # CHANGED, R 33 "one dry species"; the values are Q1
+- {name: dry, composition: {N: 2.070393374741201}, cv_R: 2.5}            # N 0.014007 kg/mol in kintera: 0.029 kg/mol; gamma 1.4: E:15-16
+geometry:
+  type: cartesian                                                         # E:2
+  bounds: {x1min: 0., x1max: 6.4e3, x2min: 0., x2max: 25.6e3, x3min: 0., x3max: 25.6e3}  # E:3
+  cells: {nx1: 64, nx2: 256, nx3: 1, nghost: 3}                           # E:4
+distribute: {layout: slab, nb2: 2, nb3: 1, verbose: false}  # E:6-10, two processes, allowed: P2 184
+dynamics:
+  equation-of-state:
+    type: ideal-moist                                                     # CHANGED, R 33 (E:14-16 ideal-gas, gammad, weight)
+    density-floor: 1.e-10                                                 # E:17
+    pressure-floor: 1.e-10                                                # E:18
+    limiter: false                                                        # E:19, allowed: P2 178
+  reconstruct:
+    vertical: {type: weno5, scale: false, shock: false}                   # E:22, allowed: P2 180
+    horizontal: {type: weno5, scale: false, shock: false}                 # E:23
+  riemann-solver: {type: hllc}                                            # CHANGED, R 33 (E:26 lmars)
+boundary-condition:                                                       # E:28-35, allowed: P2 182
+  external: {x1-inner: reflecting, x1-outer: reflecting, x2-inner: reflecting, x2-outer: reflecting, x3-inner: reflecting, x3-outer: reflecting}
+integration:
+  type: rk3                                                               # E:38
+  cfl: 0.9                                                                # E:39
+  implicit-scheme: 1                                                      # CHANGED, R 33 (E:40 has 0)
+  nlim: -1                                                                # E:41
+  tlim: 900                                                               # E:42
+  ncycle_out: 10                                                          # E:43
+forcing: {const-gravity: {grav1: -9.8}}                                   # E:56-58
+problem: {p0: 1.e5, Ts: 300., xc: 0., xr: 4.e3, zc: 3.e3, zr: 2.e3, dT: -15., K: 75.}    # E:60-68, read by run_c5.py for the start

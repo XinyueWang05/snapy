@@ -1,0 +1,25 @@
+# DRAFT, not a scored deck yet. The deck of tests/test_vic_counterflow.py at jihenghu/snapy
+# b495250d46ffa780a8ea830daa4243a84991971e, lines 20-49 (R 33, P2 357), unchanged. T = that file.
+# #454's key, which that test adds in Python, is left out (R 33). As written: both keys off. run_c5.py adds the arm.
+reference-state: {Tref: 0., Pref: 100000.}                                # T:21
+species:                                                                  # T:22-25
+- {name: H2, composition: {H: 2}, cv_R: 2.5, phase: gas}
+- {name: He, composition: {He: 1}, cv_R: 1.5, phase: gas}
+- {name: H2O, composition: {H: 2, O: 1}, cv_R: 3., phase: gas}
+geometry:                                                                 # T:26-29
+  type: cartesian
+  bounds: {x1min: 0., x1max: 24000., x2min: 0., x2max: 6400000., x3min: 0., x3max: 1.}
+  cells: {nx1: 48, nx2: 8, nx3: 1, nghost: 3}
+distribute: {layout: slab, backend: gloo, nb2: 1, nb3: 1, blocks_per_process: 1}  # T:30
+dynamics:                                                                 # T:31-37
+  precision: float64
+  equation-of-state: {type: ideal-moist, density-floor: 1.e-10, pressure-floor: 1.e-10, limiter: true}
+  reconstruct:
+    vertical: {type: weno5, scale: true, shock: true}
+    horizontal: {type: weno5, scale: true, shock: true}
+  riemann-solver: {type: hllc}
+boundary-condition:                                                       # T:38-45
+  external: {x1-inner: reflecting, x1-outer: reflecting, x2-inner: periodic, x2-outer: periodic, x3-inner: periodic, x3-outer: periodic}
+integration: {type: rk3, cfl: 0.3, implicit-scheme: 1, nlim: -1, tlim: 1.e9, ncycle_out: 0, execution: eager}  # T:46
+forcing: {const-gravity: {grav1: 0.}}                                     # T:47
+outputs: []                                                               # T:48
