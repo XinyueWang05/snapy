@@ -618,8 +618,9 @@ advancing counters. [Step loop][schedule] · [Writer][writer] ·
 ### Design and restart
 
 Use one bounded FIFO and one I/O worker per process across all local
-blocks and streams. Proposed block option `output_queue_depth` defaults to
-zero, with depth two suggested for testing. The step thread blocks when
+blocks and streams. The block-level option `output_queue_depth` defaults
+to zero, as ruled (part 1, ruling 3). Main reads it, but no queue uses it
+yet. Depth two is the depth of the write-cost limit. The step thread blocks when
 full and tracks the count and duration of blocked pushes. Each item owns
 a host snapshot in reusable pinned buffers, an immutable write context,
 an options snapshot, the time and the pre-increment `file_number`. Build
@@ -640,26 +641,28 @@ queue enabled. The step thread casts to float32 on the GPU unless
 memory before enqueueing, and gives the worker that snapshot. Worker
 `Put` and `EndStep` use host memory. With the queue off, device-direct
 `Put` runs on the step thread in a CUDA-enabled ADIOS2 build. See the
-[lane 5 CUDA paths](#adios2-cuda-paths). Whether the queue consults the
-lane 1 per-sink dtype/device table to choose the snapshot remains a
-Cheng ruling. See the kickoff exchange (`1796800824.501599` and
+[lane 5 CUDA paths](#adios2-cuda-paths). The queue reads the lane 1
+per-sink dtype/device table to prepare its snapshot, as ruled (part 1,
+ruling 2). See the kickoff exchange (`1796800824.501599` and
 `1796800898.848159`). [CANOE-104 comment 10336][queue-agreement]
 
 #### Collective ordering and drains
 
-Under Q4 option A, the step thread runs all inter-rank collectives, including
-Gloo, UCX, pinc and any MPI. Following local writes, it runs the deferred
+As ruled in CANOE-110, the worker makes no inter-rank call and only
+rank-local I/O runs on the queue. The step thread runs all inter-rank
+collectives, including Gloo, UCX, pinc and any MPI. Following local writes, it runs the deferred
 NetCDF rendezvous at the next push or drain. The root worker merges the parts
 and the step thread shares failures across ranks. The merge can appear one
 output interval later than today or at a drain. Native Zarr uses rank-local
 shard writes and root metadata publication after a step-thread rendezvous.
-Under option A the step thread would compute the lane 6 device pyramid
-and exchange weighted tiles before the owning process writes. Keep the
-multiscale sink synchronous initially. No tile enters the queue. Whether
-the process group carries host or device tensors remains open under Q4.
-An alternative is a dedicated worker communicator with matching collective
-ordering, cancellation and failure propagation, and `MPI_THREAD_MULTIPLE`
-where real MPI is used. [Process group][process-group] ·
+The step thread exchanges lane 6's weighted tiles before the owning
+process writes, and the multiscale sink is synchronous in its first PR
+(CANOE-115). No tile enters the queue. The ruling does not say whether
+the process group carries host or device tensors. A worker that calls
+collectives is reopened only if the timing against the Q3 number shows it
+is needed. It would need a dedicated worker communicator with matching
+collective ordering, cancellation and failure propagation, and
+`MPI_THREAD_MULTIPLE` where real MPI is used. [Process group][process-group] ·
 [Root rendezvous][root-combine] · [Current merge][combine]
 
 Drain before a restart dump, at the end of a pass that dumped a restart,
@@ -704,8 +707,9 @@ identical-content NETCDF4 files written two seconds apart using
 python-netCDF4 1.7.5, netCDF-C 4.10.1 and HDF5 2.2.0. The copy bench
 invocation and hash command were absent from the draft. [Straka deck][straka-deck]
 
-**Planned gates.** Compare the file lists at depth zero and two, then use `cmp` on
-output payloads or on shard bytes and metadata. If CI's NetCDF library
+**Planned gates.** After the final drain, compare the file lists at depth
+zero and two, then use `cmp` on output payloads or on shard bytes and
+metadata. If CI's NetCDF library
 varies in encoding, compare dimensions, attributes and values bitwise.
 Exercise two ranks and multi-block runs, restart and flush semantics,
 finalize cleanup, and rank-wide failure with a 60 s timeout. For a depth-one
@@ -716,7 +720,9 @@ recapture. Capture equivalence with the CUDA-free worker remains a
 hypothesis pending the [lane 5 equal-values gate](#adios2-cuda-equal-values-gate)
 covering both ADIOS2 paths. For Q3, time the scaled Straka deck on GPU
 with output disabled and with synchronous and queued writes, both every
-step and at deck cadence. Replace the deck’s synchronous PNetCDF entry
+step and at deck cadence. At depth two, the step thread's cost per output,
+snapshot plus any blocked push, is at most half of the float32 NetCDF
+write, and no push blocks at the deck's cadence ([CANOE-109][q3]). Replace the deck’s synchronous PNetCDF entry
 with NetCDF, then native Zarr when lane 3 is available. Report per-step
 cost with and without the queue separately for both formats. Record medians
 over 50 steps after 10 warm-up steps with `torch.cuda.synchronize()` around
@@ -734,14 +740,14 @@ how much write context and dtype work lands in lane 1.
 
 ### Questions
 
-Resolve Q4 and Q3, the seam and lifetime of the block-free context, whether
-dtype and device are declared per sink or stream, queue option placement,
-and where root failure propagation and combine live. Confirm when Zarr
+Q3, Q4, the per-sink dtype and device table, the block-level queue
+option, and where the merge and the status exchange run are ruled.
+Resolve the seam and lifetime of the block-free context. Confirm when Zarr
 metadata publication and BP5 `EndStep` are collective, and what output
 visibility drivers can rely on between drains. The
 [lane 5 CUDA paths](#adios2-cuda-paths) give the proposed answer for
-GPU-backed ADIOS2 output. Queue access to the lane 1 device table remains
-open. [CANOE-104 comment 10336][queue-agreement]
+GPU-backed ADIOS2 output. Queue access to the lane 1 device table is
+ruled (part 1, ruling 2). [CANOE-104 comment 10336][queue-agreement]
 
 ## Lane 5 — ADIOS2
 
