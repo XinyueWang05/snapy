@@ -410,9 +410,14 @@ to refuse unsupported keys
 by name, including oversized shards, ghosts, other codecs, and the ADIOS2
 `engine` option. A slice or sum along an axis split over blocks is refused by
 name at setup, and accepted along an unsplit axis. [CANOE-129](https://fridica.atlassian.net/browse/CANOE-129)
-**Proposed:** the `zarr` type row lists float32 and float64. Only fields being
-summed are widened to float64, so that accepted sums match NetCDF, and the
-sink narrows once at the end. `precision: float64` data is never narrowed.
+**Proposed:** the `zarr` type row lists float32 and float64. Of the float32
+fields, only those being summed are widened to float64, so that accepted sums
+match NetCDF, and the sink narrows once at the end. `precision: float64` data
+is never narrowed. Integer, bool and half-precision fields are still cast to
+float64. `to_host()` without an argument behaves as it does today: it copies
+every field to the host and casts it to float64. With or without the cast,
+`to_host` always copies, so a field that keeps its dtype never shares memory
+with the model. [Host copy on main](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L71-L78)
 A face-grid field is written when its face axis lies in one block, with nc+1
 points along that axis in the shard, and refused by name when the axis is
 split. Horizontal face-grid fields on the cubed sphere stay refused.
@@ -420,7 +425,16 @@ split. Horizontal face-grid fields on the cubed sphere stay refused.
 are `zstd` (the library default level), `zstd:<level>`, and `none`.
 Decide whether to alias `double_precision` to `precision: float64`. **Proposed:**
 publish in the combine call right after `end_step`, and refuse
-`combine: false` by name at setup. Also refuse by name a deck that lists a
+`combine: false` by name at setup. The refusal tests the value of `combine`,
+so options built in code are caught, and the sink repeats the check at every
+step in case options change after setup. It cannot leave this to the merge,
+because the stream skips the merge when `combine` is false. The merge uses
+`run_on_root`, not `combine_on_root`. `combine_on_root` waits for
+`blocks_per_process` calls, but the stream calls the merge once per step on
+each process, so with more than one block per process it would never complete.
+[Merge call](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L472-L482) ·
+[Call count](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L668-L726)
+Also refuse by name a deck that lists a
 restart output before a `zarr` output or a lane 6 multiscale output. In that
 order the restart file counts the step before the store publishes it, so a
 crash in between leaves the store one step behind.
@@ -460,20 +474,25 @@ its shards to a staging directory beside the store, on the same filesystem.
 In the combine call the root then:
 
 1. prepares the store. A fresh run renames any old store to an unused sibling
-   name on the same filesystem, creates the new store with time length zero,
-   then removes the renamed copy. It never deletes a store in place. A
-   restart checks the names, shapes, shards, dtypes and codecs against the
-   deck, then shrinks `time` first and the field arrays second;
+   name on the same filesystem, logs that path, and creates the new store with
+   time length zero. It never deletes a store in place. A restart checks the
+   names, shapes, shards, dtypes and codecs against the deck, then shrinks
+   `time` first and the field arrays second;
 2. moves in exactly the shards it expects, and fails if one is missing;
-3. publishes the step, growing the field arrays first and `time` last.
+3. publishes the step, growing the field arrays first and `time` last;
+4. on a fresh run, removes the renamed copy.
+
+The root removes the renamed copy only after the first step is published. If
+the run fails before that, the copy stays and the error names its path. The
+path is also logged at the rename, since a killed run raises no error. This
+order is open to objections until noon EST on 2026-12-31.
 
 Steps 2 and 3 are the same for fresh runs and restarts. Create or truncate,
 move, and publish are separate helpers that accept several levels, so that
 lane 6 can reuse them. Lane 3 passes one level.
 
-A failed restart check leaves the old store untouched. A crash during a fresh
-run's step 1 can leave the renamed copy behind, and before the new store
-exists that copy is the only one. Later steps write straight into the store.
+A failed restart check leaves the old store untouched. Later steps write
+straight into the store.
 A store shorter than the restart file expects remains an error. None of this
 is built or tested in SNAPy.
 
