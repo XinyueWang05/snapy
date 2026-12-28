@@ -1,11 +1,15 @@
-"""PROPOSED, NOT AGREED (Sihe and Xinyue). Not used by run.py or check.py, and it does
-nothing when started. Do not use it on the contact decks until it is agreed: K1's
-vertical momentum stays "not run".
+"""AGREED by Sihe, Xinyue and Jiheng for C2, C3, C4 and C7 (plan choice O31). Not used
+by run.py or check.py, and it does nothing when started.
 
 Implicit wall term of design A's column solve, from saved states only; README.md,
-"Wall term", has the formula. WRONG in a stage where the transfer limit cuts a
-transfer into or out of an end cell (stage_net_flux_stats, entry 2). Not for the
-key off. Column sums per unit horizontal area; one column of [variables, cells]."""
+"Wall term", has the formula. The formula can be wrong in a stage where the transfer
+limit cuts a transfer near an end: through the first or last inner face and, with
+gravity, also through the next two. The counts in stage_net_flux_stats show that a
+cut happened, not where. A step is "not determined" if entry 2 or entry 3 is above 0
+after the third stage of the accepted attempt; the count restarts with each attempt.
+A step with a floor that is not exempt under F3 is also "not determined", even if the
+count is 0. Exact only for e0 = 0, as in these decks: T and dE leave out the gases'
+reference energy. Not for the key off. Column sums per unit horizontal area; one column of [variables, cells]."""
 import numpy as np
 
 RK3 = ((0.0, 1.0, 1.0), (0.75, 0.25, 0.25), (1 / 3, 2 / 3, 2 / 3))  # w0, w1, w2

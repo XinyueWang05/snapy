@@ -3,8 +3,8 @@
 
 It builds the starting state, steps the prototype and saves raw states and the
 floor record. It computes no score and prints none. README.md has the commands,
-the file format and the open questions; every setting that the agreed texts do
-not fix is an option below, marked OPEN.
+the file format and questions Q1 to Q10, agreed; a setting that the rule text does
+not fix is an option below, marked with its question.
 
 R = notes/454_net_flux_solve/rule-text-454.md at
 cshsgy/snapy 272b87be6bb6137ce28731823648c3c8c08a05b5.
@@ -345,13 +345,13 @@ def main():
     p.add_argument("--seed", type=int, help="noise seed (C3, C4)")
     p.add_argument("--steps", type=int, help="take this many steps only")
     p.add_argument("--full", action="store_true", help="the case's full length; only after the rule is fixed (R line 74)")
-    p.add_argument("--ends", choices=("hold", "copy"), default="hold", help="OPEN Q1: what the driver writes beyond the ends")
+    p.add_argument("--ends", choices=("hold", "copy"), default="hold", help="Q1, agreed: what the driver writes beyond the ends")
     p.add_argument("--noise", type=float, default=5.0e-5, help="noise amplitude, m/s")
-    p.add_argument("--noise-kind", choices=("uniform", "normal"), default="uniform", help="OPEN Q3")
-    p.add_argument("--on-reject", choices=("stop", "halve"), default="stop", help="OPEN Q5")
+    p.add_argument("--noise-kind", choices=("uniform", "normal"), default="uniform", help="Q3, agreed")
+    p.add_argument("--on-reject", choices=("stop", "halve"), default="stop", help="Q5, agreed")
     p.add_argument("--rounds", type=int, default=20, help="C7")
     p.add_argument("--warm", type=int, default=10, help="C7: warm-up steps")
-    p.add_argument("--warm-arm", choices=("on", "off_1"), default="on", help="OPEN Q8: which arm makes C7's saved state")
+    p.add_argument("--warm-arm", choices=("on", "off_1"), default="on", help="Q8, agreed: which arm makes C7's saved state")
     p.add_argument("--deck", help="default: the case's deck in decks/")
     p.add_argument("--out", help="new directory for the files")
     p.add_argument("--record-build", default="CMAKE_BUILD_TYPE=Release CUDA=OFF NETCDF=ON BUILD_TESTS=OFF", help="build options, saved as text")

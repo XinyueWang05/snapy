@@ -3,10 +3,10 @@
 **Preparation only. No scored run and no 20-step run has been made with these files.** A full run waits until the rule is fixed and its SHA is posted (R 74). `run_c5.py` computes no score; `compare_c5.py` makes the comparison that R asks for and marks every short run "UNSCORED TRIAL".
 
 - **R** = [`rule-text-454.md`](https://github.com/cshsgy/snapy/blob/272b87be6bb6137ce28731823648c3c8c08a05b5/notes/454_net_flux_solve/rule-text-454.md) at cshsgy/snapy `272b87be6bb6137ce28731823648c3c8c08a05b5`, SHA-256 `34d7552c402de9d0167482e6bc08432b485794766e6867067e00824d8f0f3f67`. "R 30" is its line 30.
-- **P2** = [`prototype-plan-454-v2.md`](https://github.com/jihenghu/snapy/blob/74d2ebd669284aee9336292ca73384d810b3fbae/notes/454_net_flux_solve/prototype-plan-454-v2.md) and **DR** = [`rule-draft-454-v2.md`](https://github.com/jihenghu/snapy/blob/74d2ebd669284aee9336292ca73384d810b3fbae/notes/454_net_flux_solve/rule-draft-454-v2.md), both at jihenghu/snapy `74d2ebd669284aee9336292ca73384d810b3fbae`.
+- **P2** = [`prototype-plan-454-v2.md`](https://github.com/jihenghu/snapy/blob/bce276513c5b7e7e091d7e7ae89e55ce84e82fca/notes/454_net_flux_solve/prototype-plan-454-v2.md) and **DR** = [`rule-draft-454-v2.md`](https://github.com/jihenghu/snapy/blob/bce276513c5b7e7e091d7e7ae89e55ce84e82fca/notes/454_net_flux_solve/rule-draft-454-v2.md), both at jihenghu/snapy `bce276513c5b7e7e091d7e7ae89e55ce84e82fca`. Line numbers of P2 are those at 74d2ebd669284aee9336292ca73384d810b3fbae.
 - **Base:** jihenghu/snapy `60bed3261eb080b9b4762d4e997666da01e91250`, named in R 30. It is main `5c9370f02d5034fec7521b1c0c0f11aec6ca56de` plus the closure, and an ancestor of the prototype.
 - **Prototype:** jihenghu/snapy `f3ced0af4fbdfe593174af89bb7ae1f2b8123c47`.
-- This branch adds only this directory to `aee8e3d89d2aabb11ff2a87696a2c8148e9956e2`, the contact cases.
+- This branch adds this directory to `aee8e3d89d2aabb11ff2a87696a2c8148e9956e2`, the contact cases, and corrects texts there: `README.md`, `run.py`, `wall.py` and line 1 of the decks.
 
 ## Files
 
@@ -125,11 +125,11 @@ R 43 scores K1 with the key on, in closed columns, and R 45 scores K2 on the key
 - **Reference energies:** zero in every deck with a species list except `fp32_chemistry`. There snapy uses `gas_u0` = -1.583e6 J/kg for the two water condensates and -2.695e6 J/kg for the two ammonia ones (`u0_R` -3430 and -5520 K). `wall.py` leaves reference energies out, so it would be wrong there. That deck runs with the key off only, so no K1 or K2 score needs it.
 - **The key-off runs** measure main and are reported only (R 43). K1 and K2 are not defined here for `cubed_sphere` (curved cells, panel edges) and for `fp32_chemistry` (FP32 departures, heating, settling and reactions). The scheme 9 and filter runs save the vertical transfers, not the horizontal solve's or the filter's own.
 
-## Open questions
+## Questions Q1 to Q9, agreed
 
-**None is decided here.**
+**All nine are agreed as worded here** by Sihe, Xinyue and Jiheng.
 
-| | Not settled in the texts | Proposed (the default) | Reason | Setting |
+| | Not settled in the texts | Agreed (the default) | Reason | Setting |
 |---|---|---|---|---|
 | Q1 | How the "one dry species" of R 33 is written for straka | composition N 2.070393374741201, `cv_R: 2.5`, `Tref: 0`, `Pref: 1.e5` | gives the shipped deck's 0.029 kg/mol and gamma 1.4, so the start is the same physical state | `straka*_key.yaml` |
 | Q2 | Noise seed of `jupiter_crm_dry_small` | 1 | the example draws from an unseeded generator, two of its runs start differently. Both builds must start alike | `--noise-seed` |

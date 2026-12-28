@@ -4,13 +4,13 @@
 It builds a deck's starting state, steps one build (the C5 base or the design A
 prototype) and saves raw states, fluxes and the floor record. It computes no
 score. compare_c5.py compares two saved runs. README.md has the commands, the
-file format, the sources of every setting and the open questions.
+file format, the sources of every setting and questions Q1 to Q9, agreed.
 
 The saved names and shapes are those of ../454_phase1_contacts/run.py, with
 [variables, nx3, nx2, nx1] in place of its [7, 1, nx2, 384].
 
 R  = rule-text-454.md at cshsgy/snapy 272b87be6bb6137ce28731823648c3c8c08a05b5.
-P2 = prototype-plan-454-v2.md at jihenghu/snapy 74d2ebd669284aee9336292ca73384d810b3fbae.
+P2 = prototype-plan-454-v2.md at jihenghu/snapy bce276513c5b7e7e091d7e7ae89e55ce84e82fca.
 """
 import argparse
 import hashlib
@@ -488,7 +488,7 @@ def main():
     p.add_argument("--filter", choices=("on", "off"), default="off", help="dynamics/acoustic-filter")
     p.add_argument("--steps", type=int, help="take this many accepted steps only: an unscored trial")
     p.add_argument("--full", action="store_true", help=f"{STEPS} accepted steps; only after the rule is fixed (R 74)")
-    p.add_argument("--noise-seed", type=int, default=1, help="OPEN Q2: jupiter_crm_dry_small only. The example draws from an unseeded generator")
+    p.add_argument("--noise-seed", type=int, default=1, help="Q2, agreed: jupiter_crm_dry_small only. The example draws from an unseeded generator")
     p.add_argument("--change-one-value", action="store_true", help="trials only: move one start pressure by one unit in the last place (FP32 deck: by 1e-6 of itself)")
     p.add_argument("--out", help="new directory for the files")
     p.add_argument("--record-build", default="", help="build options, saved as text")

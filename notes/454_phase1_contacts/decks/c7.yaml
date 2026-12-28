@@ -1,4 +1,4 @@
-# DRAFT, not a scored deck yet. C7, cost of one stage on the C2 column.
+# C7, cost of one stage on the C2 column.
 # From the C1 deck (tests/test_consistent_temperature.py:24-55) with implicit-scheme 1
 # and the values of rule-text-454.md at cshsgy/snapy 272b87be6bb6137ce28731823648c3c8c08a05b5.
 # As written: design A key on (rule D), closure on. run.py sets the arm, the gravity and the
