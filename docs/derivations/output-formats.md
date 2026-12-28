@@ -392,10 +392,10 @@ Current PNetCDF defaults to on for Linux and off for Apple. [Sink][sink] ·
 
 Use `<output_dir>/<basename>.<file_id>.zarr/` with arrays per field and
 coordinate, `dimension_names`, axis, units and long name metadata, and NaN
-fill for unwritten data. Keep `[time, x1, x3, x2]` for slabs and propose
+fill for unwritten data. Use `[time, x1, x3, x2]` for slabs and
 `[time, x1, face, x3, x2]` for the cubed sphere, leaving panel coordinates
-unshifted and representing lon and lat as `[face, x3, x2]`. A 3×2 ruling
-changes the index mapping without changing single-writer ownership. Write
+unshifted and representing lon and lat as `[face, x3, x2]`.
+[CANOE-108][q2] Write
 float64 time, comparing its float32 cast against the default NetCDF time.
 For fields missing an axis, use the blocks at index zero along that axis.
 Static coordinates use the matching edge blocks. [Panel map][panel] ·
@@ -516,7 +516,9 @@ line-comment-only rows. [NetCDF][netcdf] · [PNetCDF][pnetcdf] · [Combine][comb
 
 ### Questions
 
-Resolve Q1, Q2 and Q6 and the default inner chunk with lane 6. Decide on the
+Q1 and Q2 are ruled: a small in-house writer using libzstd
+([CANOE-107][q1]), and an explicit face axis on the cubed sphere
+([CANOE-108][q2]). Resolve Q6 and the default inner chunk with lane 6. Decide on the
 committed-length reader rule or consolidated metadata, float64 time,
 truncation errors and reordered schedules, and precision-key
 compatibility. Verification of yaml-cpp
