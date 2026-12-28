@@ -60,26 +60,21 @@ Linfeng confirmed the split in `1796803629.233249`.
 
 - **Q1, native Zarr library.** Choose a small in-house writer using libzstd
   or a library. Lane 3's fallback is zarrs through its C FFI. [CANOE-107][q1]
-- **Q2, cubed-sphere layout.** Choose an explicit face axis or the current
-  3×2 tiling. Align native Zarr, BP5 global selections and the website reader,
-  and confirm the NCZarr per-block representation. [CANOE-108][q2]
-- **Q3, write cost.** Set a per-step budget for lanes 3–5 before timing and
-  decide how to account for the async and SST queues. [CANOE-109][q3]
+- **Q2, cubed-sphere layout.** Ruled: an explicit face axis,
+  `[time, x1, face, x3, x2]`. [CANOE-108][q2]
+- **Q3, write cost.** Cost is measured before review. Lane 6's provisional
+  limits are in its gate 8. The limits for lanes 3–5 belong in their sections.
+  [CANOE-109][q3] · [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124)
 - **Q4, async collectives.** Keep collectives on the step thread as lane 4
   proposes, or allow a separate worker communicator with a defined failure
   protocol. This includes lane 6’s per-step tile exchange. [CANOE-110][q4]
-- **Q5, website layout on the cubed sphere.** Decide whether the site
-  consumes a face axis or per-face products and who publishes its metadata.
+- **Q5, website layout on the cubed sphere.** Ruled: per-face pyramids, with
+  no regridding in the model. Lane 6 writes one array per level with a face
+  axis, plus `lon` and `lat`. The browser does the projection.
   [CANOE-111][q5]
-- **Lane 6 chunk shape and ownership.** Retain lane 6's **256×256**
-  horizontal chunk contract. Decide how the site should receive those chunks
-  when a 256×256 grid crosses a block edge or a face boundary. Can Zoey's
-  smaller block-aligned storage chunks feed a website product that preserves
-  256×256 while honoring lane 3's one-writer-per-chunk requirement? Decide
-  who owns those chunks and whether a separate publication step is needed.
-  Also rule on x1 extent, edge chunks, and ownership of coordinates and
-  reduced fields. The numbers and evidence limits are below.
-  [CANOE-115][chunk-ruling]
+- **Lane 6 chunk shape and ownership.** Ruled: 256×256 horizontal tiles.
+  Lane 6 gives the chunk owner, the tile exchange and the publish order. Its
+  x1 extent of 1 is a proposal. [CANOE-115][chunk-ruling]
 - **Q6, packaging.** Decide whether release wheels enable native Zarr and
   ADIOS2, including whether libzstd ships with Zarr. Confirm CI coverage
   for those configurations. [CANOE-112][q6]
@@ -126,7 +121,7 @@ Linfeng confirmed the split in `1796803629.233249`.
 | --- | --- | --- |
 | 2, NCZarr (Linfeng) | `(1, nx1, ≤256, ≤256)` and chunks aligned to block edges. The rank that owns the block writes its per-block store and metadata. | The kickoff read-back reports bitwise float32 equality for supported configurations on netCDF-C 4.10.1, including blosc on a 2×256×256 array stored in 128×128 chunks. Distributed writer, block stitching, and write-cost numbers for this proposal are unavailable. Kickoff messages `1796799863.238719` (read-back and tuple) and `1796801063.628449` (Cheng's attribution and block alignment). |
 | 3, native Zarr v3 (Jiheng) | One writer per chunk, implemented by assigning each whole shard and all its inner chunks to one block owner. Shards are `[1, nc1, nc3, nc2]` for slabs or `[1, nc1, 1, nc3, nc2]` for the cubed sphere. Proposed slab inner chunks are `[1, 1, nc3, nc2]`, with a singleton face axis for the cubed sphere. Overrides divide the block. The root publishes shared metadata. | The Python model used 24 blocks on 6 processes, shards `[1,6,1,4,4]` and inner chunks `[1,6,1,2,2]`. It reported 48 distinct shard keys per step and 140,544 stored bytes versus 110,592 raw for `rho`. Production 256×256 performance numbers are unavailable. `lane3-zarr-v3-draft.md`, lines 84–89 and 166–183. |
-| 6, website output (Zoey) | **256×256** is the horizontal contract. In the proposed `.ms.zarr` store, the process owning a chunk’s first cell gathers tiles and writes it. Root publishes level metadata and `0/time/zarr.json` last. Block alignment at ≤256 remains open under CANOE-115. | Zoey reports local-server reads. Jiheng reports full-column, single-level prototype writes on a different grid and machine. The RTT figures are calculated. SNAPy pyramid write cost is unmeasured. [Measurements](#reported-read-requests-and-write-costs-for-the-lane-6-chunk-decision) |
+| 6, website output (Zoey) | **256×256** is the horizontal contract. In the proposed `.ms.zarr` store, the process owning a chunk’s first cell gathers tiles and writes it. Root publishes level metadata and `0/time/zarr.json` last. CANOE-115 keeps 256×256 tiles. | Zoey reports local-server reads. Jiheng reports full-column, single-level prototype writes on a different grid and machine. The RTT figures are calculated. SNAPy pyramid write cost is unmeasured. [Measurements](#reported-read-requests-and-write-costs-for-the-lane-6-chunk-decision) |
 
 The current cubed-sphere panel and process maps give the block boundaries and
 ownership that any proposed stored layout needs to account for.
@@ -999,9 +994,9 @@ Test lines are pending, estimated in the same range as lane 3's.
 ## Reported read requests and write costs for the lane 6 chunk decision
 
 Zoey and Jiheng supplied the following measurements after the lane 6 draft.
-Neither experiment was rerun for this note. The website contract remains
-256×256. Block alignment at up to 256 cells and one writer per chunk remain
-proposals for Cheng, as does the per-step write budget.
+Neither experiment was rerun for this note. CANOE-115 keeps 256×256 tiles, so
+the block-aligned results are a comparison. The provisional lane 6 write-cost
+limits are in its gate 8.
 [Chunk shape and ownership][chunk-ruling] · [Write cost][q3]
 
 ### Zoey’s website reads
@@ -1094,9 +1089,9 @@ cannot be compared directly.
   versions, SNAPy reader and restart test results, and ETA.
 - **Lanes 3–5:** confirm the lane-specific questions and supply any missing
   measurement commands and ETAs when Xi's trigger is met.
-- **Lane 6:** test-line estimate, ETA following Xi’s ordering, and Cheng’s
-  Q5 and CANOE-115 rulings. The seven planned gates and SNAPy pyramid
-  write-cost measurement still need execution.
+- **Lane 6:** test-line estimate, an ETA that follows lane 3's confirmed date,
+  and the deck and definition of write cost for gate 8. The eight planned
+  gates still need execution. The write-cost measurement comes before review.
 
 [#424]: https://github.com/chengcli/snapy/pull/424
 [#425]: https://github.com/chengcli/snapy/pull/425
