@@ -156,6 +156,8 @@ change of sum(m1 dz) = Q1/6 + Q2/6 + 2 Q3/3                            one step
 
 F = row 1 of `stage_f1` at the end faces, the explicit wall pressure included; g is negative. Wall rows: H 225-233; k, T, Z: H 98-99; pressure row: H 129-137 and 178-181.
 
+T = (E - rho K - sum_s(e0_s r_s)) / sum_s(c_s r_s), from the state the stage starts from; dE = dE_state - sum_s(e0_s dr_s). E is the stored total energy per volume, dE_state is its increment in X, and e0_s is `hydro.eos.u0` in J/kg, not the step's start u0 above. `wall.py` leaves the e0 terms out, so it is exact only for e0 = 0, as in these decks.
+
 **Limitation.** The formula can be wrong in a stage where the transfer limit cuts a transfer near an end: through the first or last inner face and, with gravity, also through the next two. The counts in `stage_net_flux_stats` show that a cut happened, not where. A step is "not determined" if entry 2 or entry 3 is above 0 after the third stage of the accepted attempt; the count restarts with each attempt. A step with a floor that is not exempt under F3 is also "not determined", even if the count is 0.
 
 **Tested** on a separate 32-layer column, never on the decks here:
