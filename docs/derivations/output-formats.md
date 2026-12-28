@@ -606,9 +606,11 @@ pending.
 
 **Author:** Xinyue. **ETA:** pending. Queue rank-local NetCDF and NCZarr
 writes and native Zarr shards. ADIOS2 can use the proposed host path when
-its write and `EndStep` are rank-local. Restart, budget, PNetCDF, the lane 6 device pyramid and
-sinks that require device tensors run synchronously in the proposed
-first version. The lane needs lane 1's
+its write and `EndStep` are rank-local. As ruled in CANOE-110, restart,
+budget and PNetCDF stay synchronous in the first PR, and the lane 6
+multiscale sink, which writes the device pyramid, is synchronous in its
+first PR (CANOE-115). Sinks that require device tensors run synchronously
+in the proposed first version. The lane needs lane 1's
 block-free context, lifecycle, dtype and device declaration, and a split
 between rank-local I/O and collectives. The queue is off at depth zero.
 `make_outputs` currently writes synchronously before resetting stats and
