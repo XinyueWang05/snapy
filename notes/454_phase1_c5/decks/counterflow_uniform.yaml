@@ -1,4 +1,4 @@
-# DRAFT, not a scored deck yet. The deck of tests/test_vic_counterflow.py at jihenghu/snapy
+# C5 deck of the #454 study. A run with it is scored only if made after the rule is fixed (R 74). The deck of tests/test_vic_counterflow.py at jihenghu/snapy
 # b495250d46ffa780a8ea830daa4243a84991971e, lines 20-49 (R 33, P2 357), unchanged. T = that file.
 # #454's key, which that test adds in Python, is left out (R 33). As written: both keys off. run_c5.py adds the arm.
 reference-state: {Tref: 0., Pref: 100000.}                                # T:21

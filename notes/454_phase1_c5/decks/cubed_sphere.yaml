@@ -1,4 +1,4 @@
-# DRAFT, not a scored deck yet. Key-off check only (P2 318): start("cpu", "hllc", "weno5", False, True, 1,
+# C5 deck of the #454 study. A run with it is scored only if made after the rule is fixed (R 74). Key-off check only (P2 318): start("cpu", "hllc", "weno5", False, True, 1,
 # hydro_precision="float64", perturbation=False) of tests/test_acoustic_sphere.py:24-76, written out. A = that file,
 # B = tests/test_pert_sphere.py, whose deck (lines 67-95) A:38-60 edits. run_c5.py sets the filter key.
 reference-state: {Tref: 0.0, Pref: 100000.0}                              # B:68

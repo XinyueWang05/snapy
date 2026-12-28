@@ -1,4 +1,4 @@
-# DRAFT, not a scored deck yet. The small dry deck of R 33, named in P2 360-367: examples/jupiter_crm_dry.yaml
+# C5 deck of the #454 study. A run with it is scored only if made after the rule is fixed (R 74). The small dry deck of R 33, named in P2 360-367: examples/jupiter_crm_dry.yaml
 # with only the lines marked CHANGED. J = that file. As written: both keys off. run_c5.py adds the arm.
 reference-state: {Tref: 0., Pref: 1.e5}                                   # J:1-3
 species:                                                                  # J:5-8

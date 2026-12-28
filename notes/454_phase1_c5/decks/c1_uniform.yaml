@@ -1,4 +1,4 @@
-# DRAFT, not a scored deck yet. The C1 deck, tests/test_consistent_temperature.py:24-47, unchanged; used with
+# C5 deck of the #454 study. A run with it is scored only if made after the rule is fixed (R 74). The C1 deck, tests/test_consistent_temperature.py:24-47, unchanged; used with
 # uniform vapour (R 32, P2 375). C = that file. Key-off only: scheme 0 is refused with the design A key (R 21).
 # As written: both keys off. run_c5.py adds the closure for R 32. No filter-on repeat: gravity is 0 (P2 375).
 reference-state: {Tref: 0., Pref: 100000.}                                # C:25

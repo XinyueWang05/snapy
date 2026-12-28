@@ -5,12 +5,14 @@ refuses a pair that is not one, and names the first difference.
 
 usage: python compare_c5.py DIR_A DIR_B
 
-exit: 0 bitwise equal, 1 different, 2 not a valid or not a complete pair.
+exit: 0 equal and not marked, 1 different, 2 no valid or complete pair, 3 marked,
+4 reported only, different. The first that holds, in the order 2, 3, then 1 or 4, then 0.
 """
 import glob
 import json
 import os
 import sys
+import traceback
 
 import numpy as np
 import torch
@@ -35,9 +37,20 @@ def load(path):
     metas = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(path, "meta*.json")))]
     decks = [flat(yaml.safe_load(open(f))) for f in sorted(glob.glob(os.path.join(path, "deck-used*.yaml")))]
     runs = sorted(glob.glob(os.path.join(path, "run*.npz")))
-    if not metas or len(metas) != metas[0]["ranks"]:
-        sys.exit(stop(f"{os.path.basename(os.path.normpath(path))}: files are missing"))
-    return metas[0], decks[0], [np.load(f) for f in runs], [os.path.basename(f) for f in runs]
+    def bad(why):
+        sys.exit(stop(f"{os.path.basename(os.path.normpath(path))}: {why}"))
+    if not metas or not len(metas) == len(decks) == metas[0]["ranks"]:
+        bad("files are missing")
+    for m, d in zip(metas, decks):
+        if m["ended"].startswith("refused"):
+            bad(m["ended"])
+        if {**m, "rank": 0} != {**metas[0], "rank": 0} or d != decks[0]:
+            bad("its processes differ in libraries, settings or steps")
+    data = [np.load(f) for f in runs]
+    need = {"start_u", "u", "stage_u", "step", "dt", "redo"} | ({"floor_totals"} if metas[0]["build"] == "prototype" else set())
+    if len(runs) != metas[0]["blocks"] or any(need - set(q.files) for q in data):
+        bad("a block file, an array or the floor record is missing")
+    return metas[0], decks[0], data, [os.path.basename(f) for f in runs]
 
 
 def stop(text):
@@ -53,7 +66,7 @@ def kind(a, b):
             line = "R 30, keys off" if a["closure"] == "off" else "R 32, closure on, key off"
             return line, {COUNT}, True
         if arm(b) == ("off", "on"):
-            return "R 32, closure on, key off, against the base with it off", {COUNT, CLOSURE}, True
+            return "R 32, closure on, key off, against the base with it off: reported only", {COUNT, CLOSURE}, False
         if b["rule"] != "off" and arm(a) == ("off", "off"):
             return "R 33, key on against the base: reported only", {COUNT, CLOSURE, CLOSURE + "-umin", "integration.vic-net-flux"}, False
     if a["build"] == b["build"] == "prototype" and a["rule"] == b["rule"] != "off" and (a["closure"], b["closure"]) == ("off", "on"):
@@ -114,16 +127,20 @@ def main(one, two):
     if not equal:
         for name, p, q in zip(files_a, run_a, run_b):
             print(f"  first difference, {name}: {first_difference(p, q)}")
-    for m, runs in ((a, run_a), (b, run_b)):
-        if "floor_totals" in runs[0].files:
-            hit = floors(runs)
-            print(f"  floors in accepted steps, {m['build']} closure {m['closure']}: {'none' if not hit else 'MARKED (R 49, 51): ' + str(hit)}")
-        else:
-            print(f"  floors, {m['build']}: no floor record, exempt (R 49)")
-    return 0 if equal else 1
+        if not required:
+            print("  reported only, different")
+    marked = {f"{m['build']}, closure {m['closure']}": hit for m, r in ((a, run_a), (b, run_b)) if m["build"] == "prototype" and (hit := floors(r))}
+    print(f"  floors: {'MARKED, not a pass (R 49, 51): ' + str(marked) if marked else 'none in accepted steps'}; a base run has no record and is exempt (R 49)")
+    return 3 if marked else 0 if equal else 1 if required else 4
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        sys.exit(__doc__)
-    sys.exit(main(*sys.argv[1:]))
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    try:
+        code = main(*sys.argv[1:])
+    except Exception:
+        traceback.print_exc()
+        code = stop("the script failed on these files, see the error above")
+    sys.exit(code)

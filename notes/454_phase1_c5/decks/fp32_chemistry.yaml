@@ -1,4 +1,4 @@
-# DRAFT, not a scored deck yet. Key-off check only (P2 319): run("cpu", "float32", False, True) of
+# C5 deck of the #454 study. A run with it is scored only if made after the rule is fixed (R 74). Key-off check only (P2 319): run("cpu", "float32", False, True) of
 # tests/test_perturbation_kinetics.py:14-66, written out. K = that file, S = tests/test_sk4_chemistry_source.py,
 # M = tests/test_sk4_mesh_chemistry.py, J = examples/jupiter_crm.yaml. run_c5.py sets the filter key.
 # This is a separate case from robert (P2 347). One MeshBlock without a Mesh, with chemistry (K:32-34).

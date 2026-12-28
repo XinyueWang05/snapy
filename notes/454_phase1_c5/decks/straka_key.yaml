@@ -1,4 +1,4 @@
-# DRAFT, not a scored deck yet. examples/straka.yaml with the smallest change for the design A key:
+# C5 deck of the #454 study. A run with it is scored only if made after the rule is fixed (R 74). examples/straka.yaml with the smallest change for the design A key:
 # "ideal-moist with one dry species, HLLC, scheme 1, no scalar block" (R 33, P2 356).
 # E = examples/straka.yaml. Lines marked CHANGED differ from it; its scalar (E:45-47, R 33) and outputs blocks are left out.
 # As written: both keys off. run_c5.py adds the arm. acoustic-filter and vic-cancel-counterflow are ABSENT.

@@ -1,4 +1,4 @@
-# DRAFT, not a scored deck yet. Key-off check only (P2 316): make_mesh(12, "cpu", cfl=0.9) of
+# C5 deck of the #454 study. A run with it is scored only if made after the rule is fixed (R 74). Key-off check only (P2 316): make_mesh(12, "cpu", cfl=0.9) of
 # tests/test_acoustic_filter_rest.py:51-110, written out. A = that file. run_c5.py sets the filter key.
 reference-state: {Tref: 0.0, Pref: 100000.0}                              # A:55
 species:                                                                  # A:56-63

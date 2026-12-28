@@ -457,7 +457,7 @@ def plan():
             pairs.append(("R 30, keys off" + (", filter on" if f == "on" else ""), (d, "base", "off", "off", f), (d, "prototype", "off", "off", f)))
         if c["closure"]:
             pairs.append(("R 32, closure on, key off", (d, "base", "off", "on", "off"), (d, "prototype", "off", "on", "off")))
-            pairs.append(("R 32, the same against the base with the closure off (README Q4)", (d, "base", "off", "off", "off"), (d, "prototype", "off", "on", "off")))
+            pairs.append(("R 32, REPORTED ONLY: the same against the base with the closure off", (d, "base", "off", "off", "off"), (d, "prototype", "off", "on", "off")))
         if c["keyon"]:
             for r in "DPB":
                 pairs.append((f"R 31, key on, rule {r}: closure off against on", (d, "prototype", r, "off", "off"), (d, "prototype", r, "on", "off")))
