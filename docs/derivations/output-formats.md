@@ -474,10 +474,20 @@ lane 6 can reuse them. Lane 3 passes one level.
 A failed restart check leaves the old store untouched. A crash during a fresh
 run's step 1 can leave the renamed copy behind, and before the new store
 exists that copy is the only one. Later steps write straight into the store.
-Every shard is written with all its inner chunks, even where all values equal
-the fill value, so that an old hidden shard cannot reappear when `time` grows.
 A store shorter than the restart file expects remains an error. None of this
 is built or tested in SNAPy.
+
+**Proposed all-fill rule, open to objections until noon EST on 2026-12-31 and
+subject to anything CANOE-127 says.** SNAPy always writes full shards and also
+stores all-fill inner chunks, so that NaN bits are kept. The port must change
+the prototype encoder, which skips all-fill chunks today.
+
+No old shard may become visible again after a resume. Shrinking the metadata
+leaves old shards on disk, so each retried shard is replaced whole before
+`time` grows over it. This works because a field shard holds exactly one step;
+a `shards` or `chunks` override that spans several steps is refused by name.
+A `time` chunk can hold several steps. For each step the root replaces that
+chunk whole, with the committed times, the new time, and fill after it.
 
 ### Evidence and gates
 
@@ -505,9 +515,17 @@ for the six-panel runs. The proposed CI row enables `ZARR` and adds xarray and
 pinned versions of zarr-python, numcodecs and libzstd. Only that row pins
 them and requires byte identity with zarr-python. Elsewhere the test compares
 the bytes outside the zstd payloads and the decoded frames.
-[CANOE-127](https://fridica.atlassian.net/browse/CANOE-127) **Proposed:** the
-zarr-python reference store is written with `write_empty_chunks=True`, because
-its default omits all-fill chunks and shards. **Proposed cast test:** a
+[CANOE-127](https://fridica.atlassian.net/browse/CANOE-127) **Proposed,
+open to objections until noon EST on 2026-12-31 and subject to anything
+CANOE-127 says:** the CI reference uses zarr-python 3.1.6, the prototype's
+version, and sets `zarr.config.set({"array.write_empty_chunks": True})`
+globally. The setting is not recorded in `zarr.json`, and in 3.1.6
+`open_array(config=...)` on an existing array silently ignores it. Zoey
+measured zarr-python 3.1.6 and 3.5.0. By default an all-fill shard gets no
+file, all-fill inner chunks are marked missing, and a chunk of NaNs with other
+bits reads back as the fill NaN. With the setting on, everything is stored and
+the bits are kept. Byte identity with SNAPy's own shards is untested.
+**Proposed cast test:** a
 signaling NaN in an unsummed float32 field reaches the sink with its bits
 unchanged, which shows that the field skipped the float64 cast. Keep signaling
 NaNs out of the NetCDF comparison, because the cast on that path changes
