@@ -779,7 +779,7 @@ SNAPy build or run backs this section.
 
 ### Scope and dependencies
 
-**Author:** Zoey. **ETA:** pending Xi's lane order. **Stacking:** lane 6 stacks
+**Author:** Zoey. **ETA:** open; it follows lane 3's confirmed date. **Stacking:** lane 6 stacks
 on lane 3, which stacks on lane 1. It reuses lane 3's store writer and
 publication protocol, and lane 1's step lifecycle, key registry and
 device-tensor path. Proposed `type: zarr-multiscale`. It is built with
@@ -791,9 +791,11 @@ website shows, at every 2× horizontal coarsening, in **256×256** horizontal
 chunks (the campaign contract, Cheng's kickoff message `1796801063.628449`).
 The website frontend, query backend and CDN are out of scope.
 
-**Sourced, today's path.** `Frame::to_host()` copies every field to CPU
-float64 before any sink runs, so a device-side pyramid needs lane 1's
-device-tensor sink path. [Host copy][host-copy]
+**Sourced, main at `5c9370f0`.** `Frame::to_host()` still copies a field to
+CPU float64, but a sink whose type-table row lists the device first gets the
+field where the model holds it, through `Frame::to_frame()`. Lane 6 uses that
+path for its device-side pyramid.
+[Device path](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L562-L571)
 
 **Variables** (sourced status at `6a66fc02`; "new" means lane 6 adds it).
 
@@ -807,15 +809,15 @@ device-tensor sink path. [Host copy][host-copy]
 | `rh_<vapor>` [1] | kintera `relative_humidity` | Exists inside `thermo`. Needs nucleation reactions ([RH][l6-rh]). |
 | `q_cloud` [kg kg⁻¹] | `Σ` of the cloud-species mass fractions | New. Each cloud species already exists through `prim`. |
 | `path_<species>` [kg m⁻²] | existing column integral | Exists ([path][l6-path]) |
-| `lon`, `lat` [degrees] | `cs_ab_to_lonlat` at each level's cell centres ([lon/lat][l6-lonlat]) | Exists at full resolution only. New per level, evaluated rather than averaged. |
+| `lon`, `lat` [degrees] | `cs_ab_to_lonlat` at each level's cell centres ([lon/lat][l6-lonlat]) | Exists at full resolution only, in radians. New per level, converted to degrees (proposal) and evaluated rather than averaged. |
 | `area` [sr or m²] | the level's horizontal weight `W_l` | New |
 
 ### Design and restart
 
 **Physical store (proposal).** One Zarr v3 store per output stream,
 `<output_dir>/<basename>.<file_id>.ms.zarr/`, beside lane 3's
-`<basename>.<file_id>.zarr/`. It uses lane 3's in-house writer, shard
-encoder and temporary-file-plus-rename writes.
+`<basename>.<file_id>.zarr/`. It uses lane 3's in-house writer and
+temporary-file-plus-rename writes, without the shard encoder.
 
 - Level groups `0/`, `1/`, … `L/`. Each holds the variables and `time`.
 - Each level also holds `x1v`, plus per-level `lon`, `lat` and `area`.
@@ -831,16 +833,21 @@ fits it poorly. The cost: `multiscales` is at "Pilot" maturity, so the store
 pins v0.1 by `schema_url` and CI validates against that schema. GeoZarr lists
 it as its multiscale convention ([GeoZarr][l6-geozarr]).
 
-**Face axis (sourced reason, proposal).** Coarsening needs an explicit face
-axis.
+**Face axis ([CANOE-108][q2], [CANOE-111][q5]).** Cubed-sphere arrays carry
+an explicit face axis, and each level is one array per variable over all six
+faces. Coarsening needs that axis.
 
 - A 2×2 merge on the current 3×2 net would mix cells that are not neighbours on the sphere. [Panel map][panel]
 - With a face axis, a coarse cell is always four children on one panel, and each level stays an equiangular grid.
-- This ties lane 6 to the face-axis option of Q2 and Q5. [CANOE-108][q2] · [CANOE-111][q5]
+- The pyramid is built per face, and no level merges cells from two faces.
+- The model does not regrid to latitude and longitude. The store gives `lon` and `lat` at every level, and the browser does the projection.
 
 **Levels.**
 
-- Level 0 is the interior grid: no ghosts, after any `x1_slice`.
+- Level 0 is the full-resolution interior grid: no ghosts, no averaging, after any `x1_slice`.
+- Along x1, slices, sums and x1 face fields follow lane 3: accepted when x1 lies in one block, refused by name at setup when it is split ([CANOE-129](https://fridica.atlassian.net/browse/CANOE-129), [CANOE-128](https://fridica.atlassian.net/browse/CANOE-128)). An x1 face field then has `nc1+1` points along x1 and is coarsened horizontally like a cell field.
+- **Proposal, not a ruling:** refuse x2 and x3 slices and sums by name at setup, even along an unsplit axis. Lane 3 can accept them because it stores one resolution and only the array's extent changes. A pyramid needs both horizontal axes whole: sliced planes need not be neighbours, so a 2×2 mean could mix distant cells, and a summed axis has nothing left to coarsen.
+- **Proposal, not a ruling:** refuse x2 and x3 face-grid fields by name on every grid. Lane 3 refuses them on the cubed sphere and accepts them elsewhere when the face axis is unsplit. Here a 2×2 mean is not defined on `nc+1` face points. No variable in the table above is a face-grid field.
 - Level l+1 is `F = Σ₂ₓ₂(w F) / W` with `W = Σ₂ₓ₂ w`. The pyramid is horizontal only, and x1 is kept.
 - `w₀` is `solid_angle_kj` on the cubed sphere. It is built on ghost-inclusive faces, so the interior is sliced first ([solid angle][l6-solid], [extent][l6-nc2]). Elsewhere `w₀` is `dx2f·dx3f` or the interior slice of `face_area1` ([Cartesian][l6-cart-area], [spherical][l6-sph-area]).
 - On one x1 level, the `r²` factor of `face_area1` ([gnomonic area][l6-area1]) is common to all cells and cancels.
@@ -848,33 +855,49 @@ axis.
 - The pyramid stops at the first level whose face extent is ≤ 256 or odd, or at the deck's `levels`.
 - It is computed on the device from the step's tensors, before any host copy.
 
-**Chunk owner under the 256×256 contract (baseline).**
+**Chunk owner (256×256, [CANOE-115][chunk-ruling]).**
 
-- Chunks are `(1, 1, 1, 256, 256)` on a grid anchored at each face's origin. They never cross a face edge; the last chunk along an axis is a partial edge chunk.
+- Chunks are `(1, 1, 1, 256, 256)`, or `(1, 1, 256, 256)` without a face axis. The contract fixes only the horizontal 256×256. The x1 extent of 1 is a proposal.
+- The chunk grid is anchored at each face's origin. Chunks never cross a face edge; the last chunk along an axis is a partial edge chunk.
 - Each chunk has exactly one writer: the process that owns the block containing the chunk's first cell at that level. Block-to-process mapping: [process owner][owner].
 - The other processes whose blocks overlap that chunk send it their coarse tiles, as `(ΣwF, Σw)` partial sums, before it is written.
 - Once a level's chunk covers a whole face, the owner of that face's first block writes it.
-- This keeps 256×256 and lane 3's one-writer-per-chunk rule, at the cost of per-step tile exchange wherever block extents are not multiples of 256·2^l. Lane 4 proposes to keep the device pyramid and this exchange on the step thread under Q4 option A.
+- This keeps 256×256 and lane 3's one-writer-per-chunk rule, at the cost of per-step tile exchange wherever block extents are not multiples of 256·2^l. The exchange runs on the step thread, in the merge right after `end_step` (CANOE-130).
 - **Calculated example:** a 384-cell face in 2×2 blocks has 192-cell blocks. At level 0 its chunks are 256 and 128 cells wide along each axis, and three of the four chunks per face span more than one block.
 
-**Block-aligned proposal for CANOE-115.** Let `n_l` be one block’s
-extent along a horizontal axis at level l. Choose a chunk extent up to
-256 that divides `n_l` (use `n_l` when it is ≤256). Each owner can
-coarsen its own block while the 2×2 groups fit inside its edges. Choosing
-chunks from the face extent instead could cross those edges and require
-tile exchange again. The site would either read the block-aligned chunks directly
-or read a 256×256 product assembled by one publisher. Whether that
-satisfies the contract is Cheng's ruling. Until then the baseline above
-stands. [CANOE-115][chunk-ruling]
+**Block-aligned chunks (not chosen).** [CANOE-115][chunk-ruling] keeps 256×256
+tiles. The block-aligned layout B in the sizes and measurements below is a
+comparison only.
 
-**Metadata publisher.** The root process publishes. It creates the root
-group and its `multiscales` attribute once, at stream open. Each step
-follows lane 3's protocol:
+**Metadata publisher and publish order (CANOE-130).** The root process
+publishes. Nothing is created when the stream opens, because `open` has no
+layout and no collective. All of this lane's collectives run in the merge that
+the stream calls right after `end_step`.
 
-1. Every chunk owner writes its chunks by temporary file and rename.
-2. The processes rendezvous.
-3. The root resizes each level's array metadata, coarsest level first.
-4. The root publishes `0/time/zarr.json` last.
+On the stream's first step the merge starts with the store. The root creates
+the root group, its `multiscales` attribute and every level's arrays, or on a
+resume checks and truncates them. The processes share any failure and meet
+before the first chunk is written. The chunks are therefore written straight
+into the store, and this lane needs no staging directory. If it ever stages
+chunks, lane 3's rules apply: staging sits beside the store on the same
+filesystem, and the root moves only the chunks it expects and fails if one is
+missing.
+
+Each step then runs in this order:
+
+1. The processes exchange the tiles that cross block edges.
+2. Every chunk owner writes its chunks at every level by temporary file and rename.
+3. The processes share any write failure and meet. If one failed, every process throws and nothing is published.
+4. The root grows every level's field arrays, coarsest level first, and then `time` at every level except level 0.
+5. The root replaces `0/time/zarr.json` last. This one replacement commits the step for all levels.
+
+If lane 4 later queues the chunk writes, item 3 waits for that step's writes,
+and the root publishes that step's own time.
+
+**Proposed, open to objection until noon EST on Thursday 2026-12-31:**
+`combine: false` is refused by name at setup, as in lane 3's proposal. The
+stream calls the merge only when `combine` is true, so without it no step
+would be published.
 
 A reader takes `len(0/time)` as the committed step count. **Proposed cache
 rule:** require revalidation of mutable metadata and time-dependent chunk
@@ -893,8 +916,12 @@ the rewritten step. [Root rendezvous][root-combine]
 - The attributes are static CF attributes, which xarray decodes.
 
 **Restart.** Lane 3's resume rule applies to this store too: require
-`len(0/time) ≥ n` at restored `file_number = n`, hide later steps by
-shrinking metadata, and overwrite retried chunks whole.
+`len(0/time) ≥ n` at restored `file_number = n`. The root hides later steps by
+shrinking `0/time` first, then `time` at the other levels, then the field
+arrays. Only then are retried chunks overwritten whole. A stop at any point
+leaves the first n steps readable at every level. **Proposal:** a fresh run
+renames an older store away before creating the new one, because deleting it
+in place could leave committed steps with missing chunks.
 [Counter restore][restart-restore]
 
 **Calculated sizes.**
@@ -908,17 +935,18 @@ shrinking metadata, and overwrite retried chunks whole.
 **Reported prototypes.** Zoey measured local-server read latency and chunk
 requests. Jiheng timed a full-column, single-level lane 3 writer. Neither
 experiment measures SNAPy’s device pyramid or its tile exchange. The
-lane 6 per-step cost remains open under Q3. [Measurements](#reported-read-requests-and-write-costs-for-the-lane-6-chunk-decision) · [CANOE-109][q3]
+lane 6 per-step cost is measured before review, against gate 8. [Measurements](#reported-read-requests-and-write-costs-for-the-lane-6-chunk-decision) · [CANOE-109][q3]
 
 **Planned gates:**
 
-1. **Area mean (proposed tolerances).** Read stored fields and weights with zarr-python and accumulate the reference in float64. For `N` level-0 cells, require `abs(mean_l − mean_0) ≤ τ × Σ(w₀ abs(F₀))/Σw₀`, including fields with zero mean. Use `τ = 8 ε₃₂ max(1, log₂ N)` for float32 and `1e-12` for float64. When every field value is zero, require an exactly zero mean. For the uncut cubed sphere, compare each level’s stored weight with its float64 corner-formula solid angle and the six-face sum with 4π. Proposed absolute tolerances in steradians are `τ × Ω_ref` per cell and `τ × 4π` globally, using the stored weights’ precision. Validate the tolerances on the planned grids.
-2. **Quantization.** Every non-fill decoded value is within `scale_factor/2` of the float64 level value, plus one float32 ulp. Out-of-range input becomes fill and is counted.
+1. **Area mean (proposed tolerances).** The area mean of every level equals that of the full field to round-off. Read stored fields and weights with zarr-python and accumulate the reference in float64. The full field is level 0. Run this gate on unquantized output, since quantization alone can move a mean by up to half a step. For `N` level-0 cells, require `abs(mean_l − mean_0) ≤ τ × Σ(w₀ abs(F₀))/Σw₀`, including fields with zero mean. Use `τ = 8 ε₃₂ max(1, log₂ N)` for float32 and `1e-12` for float64. When every field value is zero, require an exactly zero mean. For the uncut cubed sphere, compare each level’s stored weight with its float64 corner-formula solid angle and the six-face sum with 4π. Proposed absolute tolerances in steradians are `τ × Ω_ref` per cell and `τ × 4π` globally, using the stored weights’ precision. Validate the tolerances on the planned grids.
+2. **Quantization.** Every non-fill decoded value is at most `scale_factor/2` from the level value that was quantized. Decode and compare in float64. Only the float64 round-off of the comparison itself is allowed. Out-of-range input becomes fill and is counted.
 3. **Readers.** zarr-python 3 opens every level in CI. xarray opens each level group and decodes the scale and offset. The root `multiscales` attribute validates against the v0.1 schema.
 4. **Ownership.** A multi-block slab run and the six-face cubed sphere under `torchrun` write no chunk twice: each process logs its chunk keys, and the union has no duplicates. Faces must include block extents that are not multiples of 256.
 5. **Wind frame (tests the hypothesis).** Solid-body rotation gives `wind_north = 0` and `wind_east = Ω r cos(lat)` on all six faces, to round-off.
 6. **Compatibility.** With no `zarr-multiscale` output in the deck, every existing output and restart file of the test decks is identical to main. With the website cache primed through step 4, resume at counter 3 and rewrite steps 3 and 4 with distinguishable values. Reopen the site through the same cache and require the new values and committed extent at every level.
 7. **Device.** On the CUDA run, the device pyramid equals the CPU pyramid within gate 1's tolerance, and graph capture still equals eager.
+8. **Write cost ([CANOE-109][q3], [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124); provisional limits).** Measured before review. Synchronous: at most 2.0× float32 NetCDF. Queued: at most 0.5× on the step thread, which applies only once lane 4 can queue this sink. **Open:** the deck, and what counts as write cost.
 
 ### Line estimate
 
@@ -940,8 +968,8 @@ Test lines are pending, estimated in the same range as lane 3's.
 
 ### Questions
 
-1. **CANOE-115:** block-aligned chunks of at most 256 as a proposal beside the 256×256 baseline with tile exchange. [CANOE-115][chunk-ruling]
-2. **Q2 and Q5:** the face axis that lane 6 needs, and who publishes for the site. [CANOE-108][q2] · [CANOE-111][q5]
+1. **x1 chunk extent:** 1 (proposed). The horizontal 256×256 is settled. [CANOE-115][chunk-ruling]
+2. **Write cost:** the deck for gate 8 and the definition of write cost. [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124)
 3. **Quantization ranges:** fixed per variable in the deck (proposed), or per step. Per step would need time-indexed scale and offset arrays, which xarray does not decode.
 4. **Cut-cell weighting:** plain area, or area times the open fraction in `eb_geometry()` runs.
 5. **Vertical levels:** model levels (x1) or pressure levels. Interpolation is outside this lane.
