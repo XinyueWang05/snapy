@@ -860,7 +860,7 @@ faces. Coarsening needs that axis.
 - Each chunk has exactly one writer: the process that owns the block containing the chunk's first cell at that level. Block-to-process mapping: [process owner][owner].
 - The other processes whose blocks overlap that chunk send it their coarse tiles, as `(ΣwF, Σw)` partial sums, before it is written.
 - Once a level's chunk covers a whole face, the owner of that face's first block writes it.
-- This keeps 256×256 and lane 3's one-writer-per-chunk rule, at the cost of per-step tile exchange wherever block extents are not multiples of 256·2^l. The exchange runs on the step thread, in the merge right after `end_step` (CANOE-130).
+- This keeps 256×256 and lane 3's one-writer-per-chunk rule, at the cost of per-step tile exchange wherever block extents are not multiples of 256·2^l. The exchange runs on the step thread today, in the merge right after `end_step` (CANOE-130). Its place once lane 4's queue is on depends on question 4, which is still open. [CANOE-110][q4]
 - **Calculated example:** a 384-cell face in 2×2 blocks has 192-cell blocks. At level 0 its chunks are 256 and 128 cells wide along each axis, and three of the four chunks per face span more than one block.
 
 **Block-aligned chunks (not chosen).** [CANOE-115][chunk-ruling] keeps 256×256
@@ -883,11 +883,25 @@ missing.
 
 Each step then runs in this order:
 
-1. The processes exchange the tiles that cross block edges.
+1. The processes share any failure from coarsening or from preparing the tiles. If none failed, they exchange the tiles that cross block edges.
 2. Every chunk owner writes its chunks at every level by temporary file and rename.
-3. The processes share any write failure and meet. If one failed, every process throws and nothing is published.
+3. The processes share any failure from the exchange, from coarsening the tiles received or from the chunk writes, and meet. If one failed, every process throws and nothing is published.
 4. The root grows every level's field arrays, coarsest level first, and then `time` at every level except level 0.
 5. The root replaces `0/time/zarr.json` last. This one replacement commits the step for all levels.
+
+**Proposed failure sharing, as in lane 3.** A process that hits a local error
+keeps it until the next sharing point instead of throwing at once, so that no
+other process is left waiting. Item 1 starts with an allreduce of a failure
+flag, which carries errors from coarsening. On the stream's first step, the
+sharing after the store is prepared carries them already. If any process
+failed, every process throws before any tile is sent. A local error during the
+exchange does not end it early: that process still sends and receives every
+tile it owes, skips its own chunk writes and reports the error in item 3. A
+failure of the root's own work propagates through the existing status
+reduction, which on main shares only the root's failures. A failure inside the
+process group itself (MPI or Gloo) is not covered, and this note promises no
+recovery from it.
+[Root status](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L680-L718)
 
 If lane 4 later queues the chunk writes, item 3 waits for that step's writes,
 and the root publishes that step's own time.
