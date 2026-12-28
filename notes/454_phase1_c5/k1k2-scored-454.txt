@@ -1,0 +1,333 @@
+SCORED | script SHA-256 72ef38475c71bffb5c22b0be8521a5b27260bc454f65b985c7c8990663f58ab2 | limit 1e-13 per step
+P used: sum V [rho |g| z - g1 (h^2/12) d rho/dz], g1 = -|g|, main's three-point slope (R 43)
+Vertical momentum (K1, m1): not read, not scored, 'not run' on every C5 deck until Sihe, Jiheng and Xinyue all confirm it; counterflow_uniform m1 scale: open
+Floors: a floor in an accepted step marks the run unless F3 exempts it (R 53-62)
+OPEN: the smallest and the largest scale disagree; not a pass
+libsnap_release.so of the scored C5 runs, base 60bed3261eb080b9b4762d4e997666da01e91250: SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab | README: 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b | differ, cause untested
+libsnap_release.so of the scored C5 runs, prototype f3ced0af4fbdfe593174af89bb7ae1f2b8123c47: SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53 | README: a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e | differ, cause untested
+line | deck | face rule | closure | quantity | worst relative residual, by reading of the scale (step) | limit | outcome
+K1 | straka_key | D | on | mass | own, smallest: 6.223160623040765e-18 (4); own, largest: 6.223160623040765e-18 (4) | 1e-13 | pass
+K1 | straka_key | D | on | m2 | M c: 5.629653863143955e-20 (10) | 1e-13 | pass
+K1 | straka_key | D | on | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_key | D | on | E+P | own, smallest: 1.183775213020744e-17 (4); own, largest: 1.1837752130207439e-17 (4) | 1e-13 | pass
+K1 | straka_key | D | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_key | D | on | E+rho|g|z | own, smallest: 8.073710674022313e-11 (20); own, largest: 8.073710673370465e-11 (20) | none | reported
+  straka_key-prototype-D-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_key | D | off | mass | own, smallest: 6.223160623040765e-18 (4); own, largest: 6.223160623040765e-18 (4) | 1e-13 | pass
+K1 | straka_key | D | off | m2 | M c: 5.629653863143955e-20 (10) | 1e-13 | pass
+K1 | straka_key | D | off | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_key | D | off | E+P | own, smallest: 1.183775213020744e-17 (4); own, largest: 1.1837752130207439e-17 (4) | 1e-13 | pass
+K1 | straka_key | D | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_key | D | off | E+rho|g|z | own, smallest: 8.073710674022313e-11 (20); own, largest: 8.073710673370465e-11 (20) | none | reported
+  straka_key-prototype-D-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_key | P | on | mass | own, smallest: 6.685315957402307e-18 (4); own, largest: 6.685315957402307e-18 (4) | 1e-13 | pass
+K1 | straka_key | P | on | m2 | M c: 6.944327160688e-20 (13) | 1e-13 | pass
+K1 | straka_key | P | on | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_key | P | on | E+P | own, smallest: 9.867008377693649e-18 (4); own, largest: 9.867008377693648e-18 (4) | 1e-13 | pass
+K1 | straka_key | P | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_key | P | on | E+rho|g|z | own, smallest: 8.073650963696847e-11 (20); own, largest: 8.073650963045008e-11 (20) | none | reported
+  straka_key-prototype-P-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_key | P | off | mass | own, smallest: 6.685315957402307e-18 (4); own, largest: 6.685315957402307e-18 (4) | 1e-13 | pass
+K1 | straka_key | P | off | m2 | M c: 6.944327160688e-20 (13) | 1e-13 | pass
+K1 | straka_key | P | off | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_key | P | off | E+P | own, smallest: 9.867008377693649e-18 (4); own, largest: 9.867008377693648e-18 (4) | 1e-13 | pass
+K1 | straka_key | P | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_key | P | off | E+rho|g|z | own, smallest: 8.073650963696847e-11 (20); own, largest: 8.073650963045008e-11 (20) | none | reported
+  straka_key-prototype-P-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_key | B | on | mass | own, smallest: 5.5219594260784254e-18 (4); own, largest: 5.5219594260784254e-18 (4) | 1e-13 | pass
+K1 | straka_key | B | on | m2 | M c: 4.9726409081236385e-20 (3) | 1e-13 | pass
+K1 | straka_key | B | on | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_key | B | on | E+P | own, smallest: 1.0557995143157987e-17 (5); own, largest: 1.0557995143157986e-17 (5) | 1e-13 | pass
+K1 | straka_key | B | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_key | B | on | E+rho|g|z | own, smallest: 8.073651152298927e-11 (20); own, largest: 8.073651151647089e-11 (20) | none | reported
+  straka_key-prototype-B-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_key | B | off | mass | own, smallest: 5.5219594260784254e-18 (4); own, largest: 5.5219594260784254e-18 (4) | 1e-13 | pass
+K1 | straka_key | B | off | m2 | M c: 4.9726409081236385e-20 (3) | 1e-13 | pass
+K1 | straka_key | B | off | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_key | B | off | E+P | own, smallest: 1.0557995143157987e-17 (5); own, largest: 1.0557995143157986e-17 (5) | 1e-13 | pass
+K1 | straka_key | B | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_key | B | off | E+rho|g|z | own, smallest: 8.073651152298927e-11 (20); own, largest: 8.073651151647089e-11 (20) | none | reported
+  straka_key-prototype-B-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_single_key | D | on | mass | own, smallest: 6.223160623040765e-18 (4); own, largest: 6.223160623040765e-18 (4) | 1e-13 | pass
+K1 | straka_single_key | D | on | m2 | M c: 5.629653863143955e-20 (10) | 1e-13 | pass
+K1 | straka_single_key | D | on | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_single_key | D | on | E+P | own, smallest: 1.183775213020744e-17 (4); own, largest: 1.1837752130207439e-17 (4) | 1e-13 | pass
+K1 | straka_single_key | D | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single_key | D | on | E+rho|g|z | own, smallest: 8.073710674022313e-11 (20); own, largest: 8.073710673370465e-11 (20) | none | reported
+  straka_single_key-prototype-D-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_single_key | D | off | mass | own, smallest: 6.223160623040765e-18 (4); own, largest: 6.223160623040765e-18 (4) | 1e-13 | pass
+K1 | straka_single_key | D | off | m2 | M c: 5.629653863143955e-20 (10) | 1e-13 | pass
+K1 | straka_single_key | D | off | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_single_key | D | off | E+P | own, smallest: 1.183775213020744e-17 (4); own, largest: 1.1837752130207439e-17 (4) | 1e-13 | pass
+K1 | straka_single_key | D | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single_key | D | off | E+rho|g|z | own, smallest: 8.073710674022313e-11 (20); own, largest: 8.073710673370465e-11 (20) | none | reported
+  straka_single_key-prototype-D-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_single_key | P | on | mass | own, smallest: 6.685315957402307e-18 (4); own, largest: 6.685315957402307e-18 (4) | 1e-13 | pass
+K1 | straka_single_key | P | on | m2 | M c: 6.944327160688e-20 (13) | 1e-13 | pass
+K1 | straka_single_key | P | on | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_single_key | P | on | E+P | own, smallest: 9.867008377693649e-18 (4); own, largest: 9.867008377693648e-18 (4) | 1e-13 | pass
+K1 | straka_single_key | P | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single_key | P | on | E+rho|g|z | own, smallest: 8.073650963696847e-11 (20); own, largest: 8.073650963045008e-11 (20) | none | reported
+  straka_single_key-prototype-P-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_single_key | P | off | mass | own, smallest: 6.685315957402307e-18 (4); own, largest: 6.685315957402307e-18 (4) | 1e-13 | pass
+K1 | straka_single_key | P | off | m2 | M c: 6.944327160688e-20 (13) | 1e-13 | pass
+K1 | straka_single_key | P | off | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_single_key | P | off | E+P | own, smallest: 9.867008377693649e-18 (4); own, largest: 9.867008377693648e-18 (4) | 1e-13 | pass
+K1 | straka_single_key | P | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single_key | P | off | E+rho|g|z | own, smallest: 8.073650963696847e-11 (20); own, largest: 8.073650963045008e-11 (20) | none | reported
+  straka_single_key-prototype-P-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_single_key | B | on | mass | own, smallest: 5.5219594260784254e-18 (4); own, largest: 5.5219594260784254e-18 (4) | 1e-13 | pass
+K1 | straka_single_key | B | on | m2 | M c: 4.9726409081236385e-20 (3) | 1e-13 | pass
+K1 | straka_single_key | B | on | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_single_key | B | on | E+P | own, smallest: 1.0557995143157987e-17 (5); own, largest: 1.0557995143157986e-17 (5) | 1e-13 | pass
+K1 | straka_single_key | B | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single_key | B | on | E+rho|g|z | own, smallest: 8.073651152298927e-11 (20); own, largest: 8.073651151647089e-11 (20) | none | reported
+  straka_single_key-prototype-B-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_single_key | B | off | mass | own, smallest: 5.5219594260784254e-18 (4); own, largest: 5.5219594260784254e-18 (4) | 1e-13 | pass
+K1 | straka_single_key | B | off | m2 | M c: 4.9726409081236385e-20 (3) | 1e-13 | pass
+K1 | straka_single_key | B | off | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | straka_single_key | B | off | E+P | own, smallest: 1.0557995143157987e-17 (5); own, largest: 1.0557995143157986e-17 (5) | 1e-13 | pass
+K1 | straka_single_key | B | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single_key | B | off | E+rho|g|z | own, smallest: 8.073651152298927e-11 (20); own, largest: 8.073651151647089e-11 (20) | none | reported
+  straka_single_key-prototype-B-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | counterflow_uniform | D | on | mass | own, smallest: 1.9433245708262897e-17 (1); own, largest: 1.943324568889481e-17 (1) | 1e-13 | pass
+K1 | counterflow_uniform | D | on | m2 | M c: 3.099053755607974e-25 (17); information only, own, smallest: 1.7631017000585412e-17 (17); information only, own, largest: 9.840192893778007e-24 (17) | 1e-13 | pass
+K1 | counterflow_uniform | D | on | m3 | M c: 2.948406971349422e-25 (2); information only, own, smallest: 9.467085641096022e-18 (2); information only, own, largest: 9.467085354664385e-18 (2) | 1e-13 | pass
+K1 | counterflow_uniform | D | on | E+P | own, smallest: 1.728283771801125e-17 (14); own, largest: 1.7282837698433648e-17 (14) | 1e-13 | pass
+K2 | counterflow_uniform | D | on | H2O | own, smallest: 1.6315224941638627e-17 (5); own, largest: 1.6315224926898395e-17 (5) | 1e-13 | pass
+K1 | counterflow_uniform | D | on | m1 | not read, not computed; scale: open | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | counterflow_uniform | D | on | E+rho|g|z | own, smallest: 1.728283771801125e-17 (14); own, largest: 1.7282837698433648e-17 (14) | none | reported
+  counterflow_uniform-prototype-D-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | counterflow_uniform | D | off | mass | own, smallest: 1.9433245708262897e-17 (1); own, largest: 1.943324568889481e-17 (1) | 1e-13 | pass
+K1 | counterflow_uniform | D | off | m2 | M c: 3.099053755607974e-25 (17); information only, own, smallest: 1.7631017000585412e-17 (17); information only, own, largest: 9.840192893778007e-24 (17) | 1e-13 | pass
+K1 | counterflow_uniform | D | off | m3 | M c: 2.948406971349422e-25 (2); information only, own, smallest: 9.467085641096022e-18 (2); information only, own, largest: 9.467085354664385e-18 (2) | 1e-13 | pass
+K1 | counterflow_uniform | D | off | E+P | own, smallest: 1.728283771801125e-17 (14); own, largest: 1.7282837698433648e-17 (14) | 1e-13 | pass
+K2 | counterflow_uniform | D | off | H2O | own, smallest: 1.6315224941638627e-17 (5); own, largest: 1.6315224926898395e-17 (5) | 1e-13 | pass
+K1 | counterflow_uniform | D | off | m1 | not read, not computed; scale: open | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | counterflow_uniform | D | off | E+rho|g|z | own, smallest: 1.728283771801125e-17 (14); own, largest: 1.7282837698433648e-17 (14) | none | reported
+  counterflow_uniform-prototype-D-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | counterflow_uniform | P | on | mass | own, smallest: 1.8273051934635263e-17 (1); own, largest: 1.8273051916423476e-17 (1) | 1e-13 | pass
+K1 | counterflow_uniform | P | on | m2 | M c: 3.623276396210384e-25 (15); information only, own, smallest: 2.0371668350125523e-17 (15); information only, own, largest: 1.150471764805889e-23 (15) | 1e-13 | pass
+K1 | counterflow_uniform | P | on | m3 | M c: 6.797568329081478e-25 (16); information only, own, smallest: 2.1826419123927335e-17 (16); information only, own, largest: 2.1826418990997588e-17 (16) | 1e-13 | pass
+K1 | counterflow_uniform | P | on | E+P | own, smallest: 1.5986624889160408e-17 (1); own, largest: 1.5986624866459937e-17 (1) | 1e-13 | pass
+K2 | counterflow_uniform | P | on | H2O | own, smallest: 1.3414740507569539e-17 (4); own, largest: 1.3414740495240718e-17 (4) | 1e-13 | pass
+K1 | counterflow_uniform | P | on | m1 | not read, not computed; scale: open | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | counterflow_uniform | P | on | E+rho|g|z | own, smallest: 1.5986624889160408e-17 (1); own, largest: 1.5986624866459937e-17 (1) | none | reported
+  counterflow_uniform-prototype-P-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | counterflow_uniform | P | off | mass | own, smallest: 1.8273051934635263e-17 (1); own, largest: 1.8273051916423476e-17 (1) | 1e-13 | pass
+K1 | counterflow_uniform | P | off | m2 | M c: 3.623276396210384e-25 (15); information only, own, smallest: 2.0371668350125523e-17 (15); information only, own, largest: 1.150471764805889e-23 (15) | 1e-13 | pass
+K1 | counterflow_uniform | P | off | m3 | M c: 6.797568329081478e-25 (16); information only, own, smallest: 2.1826419123927335e-17 (16); information only, own, largest: 2.1826418990997588e-17 (16) | 1e-13 | pass
+K1 | counterflow_uniform | P | off | E+P | own, smallest: 1.5986624889160408e-17 (1); own, largest: 1.5986624866459937e-17 (1) | 1e-13 | pass
+K2 | counterflow_uniform | P | off | H2O | own, smallest: 1.3414740507569539e-17 (4); own, largest: 1.3414740495240718e-17 (4) | 1e-13 | pass
+K1 | counterflow_uniform | P | off | m1 | not read, not computed; scale: open | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | counterflow_uniform | P | off | E+rho|g|z | own, smallest: 1.5986624889160408e-17 (1); own, largest: 1.5986624866459937e-17 (1) | none | reported
+  counterflow_uniform-prototype-P-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | counterflow_uniform | B | on | mass | own, smallest: 2.0593439481890535e-17 (1); own, largest: 2.059343946136614e-17 (1) | 1e-13 | pass
+K1 | counterflow_uniform | B | on | m2 | M c: 2.8838072693016773e-25 (2); information only, own, smallest: 1.3044865440824392e-17 (14); information only, own, largest: 9.156734084330283e-24 (2) | 1e-13 | pass
+K1 | counterflow_uniform | B | on | m3 | M c: 5.189173773937514e-25 (9); information only, own, smallest: 1.6661999075992174e-17 (9); information only, own, largest: 1.6661998963622556e-17 (9) | 1e-13 | pass
+K1 | counterflow_uniform | B | on | E+P | own, smallest: 1.5122483003259844e-17 (1); own, largest: 1.5122482981786428e-17 (1) | 1e-13 | pass
+K2 | counterflow_uniform | B | on | H2O | own, smallest: 1.2327058844793627e-17 (9); own, largest: 1.232705883437885e-17 (9) | 1e-13 | pass
+K1 | counterflow_uniform | B | on | m1 | not read, not computed; scale: open | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | counterflow_uniform | B | on | E+rho|g|z | own, smallest: 1.5122483003259844e-17 (1); own, largest: 1.5122482981786428e-17 (1) | none | reported
+  counterflow_uniform-prototype-B-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | counterflow_uniform | B | off | mass | own, smallest: 2.0593439481890535e-17 (1); own, largest: 2.059343946136614e-17 (1) | 1e-13 | pass
+K1 | counterflow_uniform | B | off | m2 | M c: 2.8838072693016773e-25 (2); information only, own, smallest: 1.3044865440824392e-17 (14); information only, own, largest: 9.156734084330283e-24 (2) | 1e-13 | pass
+K1 | counterflow_uniform | B | off | m3 | M c: 5.189173773937514e-25 (9); information only, own, smallest: 1.6661999075992174e-17 (9); information only, own, largest: 1.6661998963622556e-17 (9) | 1e-13 | pass
+K1 | counterflow_uniform | B | off | E+P | own, smallest: 1.5122483003259844e-17 (1); own, largest: 1.5122482981786428e-17 (1) | 1e-13 | pass
+K2 | counterflow_uniform | B | off | H2O | own, smallest: 1.2327058844793627e-17 (9); own, largest: 1.232705883437885e-17 (9) | 1e-13 | pass
+K1 | counterflow_uniform | B | off | m1 | not read, not computed; scale: open | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | counterflow_uniform | B | off | E+rho|g|z | own, smallest: 1.5122483003259844e-17 (1); own, largest: 1.5122482981786428e-17 (1) | none | reported
+  counterflow_uniform-prototype-B-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | jupiter_crm_dry_small | D | on | mass | own, smallest: 1.6940891431182116e-17 (1); own, largest: 1.6940889594880603e-17 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | D | on | m2 | own, smallest: 1.2035480629907779e-17 (19); own, largest: 1.5447254549321873e-21 (19); M c: 7.111169659798993e-23 (19) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | D | on | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | D | on | E+P | own, smallest: 1.129350981414832e-17 (10); own, largest: 1.1293508405591978e-17 (10) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | D | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | jupiter_crm_dry_small | D | on | E+rho|g|z | own, smallest: 7.592294351952745e-09 (2); own, largest: 7.592293250422346e-09 (2) | none | reported
+  jupiter_crm_dry_small-prototype-D-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | jupiter_crm_dry_small | D | off | mass | own, smallest: 1.6940891431182116e-17 (1); own, largest: 1.6940889594880603e-17 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | D | off | m2 | own, smallest: 1.2035480629907779e-17 (19); own, largest: 1.5447254549321873e-21 (19); M c: 7.111169659798993e-23 (19) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | D | off | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | D | off | E+P | own, smallest: 1.129350981414832e-17 (10); own, largest: 1.1293508405591978e-17 (10) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | D | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | jupiter_crm_dry_small | D | off | E+rho|g|z | own, smallest: 7.592294351952745e-09 (2); own, largest: 7.592293250422346e-09 (2) | none | reported
+  jupiter_crm_dry_small-prototype-D-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | jupiter_crm_dry_small | P | on | mass | own, smallest: 1.427421414541061e-17 (1); own, largest: 1.4274212598165816e-17 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | P | on | m2 | own, smallest: 1.0971574044039161e-17 (14); own, largest: 1.4081788099200125e-21 (14); M c: 6.482559929375023e-23 (14) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | P | on | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | P | on | E+P | own, smallest: 1.1196649598294498e-17 (16); own, largest: 1.1196648131998678e-17 (16) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | P | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | jupiter_crm_dry_small | P | on | E+rho|g|z | own, smallest: 7.592234409368268e-09 (2); own, largest: 7.59223330781946e-09 (2) | none | reported
+  jupiter_crm_dry_small-prototype-P-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | jupiter_crm_dry_small | P | off | mass | own, smallest: 1.427421414541061e-17 (1); own, largest: 1.4274212598165816e-17 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | P | off | m2 | own, smallest: 1.0971574044039161e-17 (14); own, largest: 1.4081788099200125e-21 (14); M c: 6.482559929375023e-23 (14) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | P | off | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | P | off | E+P | own, smallest: 1.1196649598294498e-17 (16); own, largest: 1.1196648131998678e-17 (16) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | P | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | jupiter_crm_dry_small | P | off | E+rho|g|z | own, smallest: 7.592234409368268e-09 (2); own, largest: 7.59223330781946e-09 (2) | none | reported
+  jupiter_crm_dry_small-prototype-P-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | jupiter_crm_dry_small | B | on | mass | own, smallest: 1.5221034395190158e-17 (1); own, largest: 1.5221032745315203e-17 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | B | on | m2 | own, smallest: 9.000745402257244e-18 (3); own, largest: 1.1551925573022781e-21 (3); M c: 5.318094855394025e-23 (3) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | B | on | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | B | on | E+P | own, smallest: 8.605883420709402e-18 (5); own, largest: 8.605882332907686e-18 (5) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | B | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | jupiter_crm_dry_small | B | on | E+rho|g|z | own, smallest: 7.592244589363996e-09 (2); own, largest: 7.592243487813386e-09 (2) | none | reported
+  jupiter_crm_dry_small-prototype-B-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | jupiter_crm_dry_small | B | off | mass | own, smallest: 1.5221034395190158e-17 (1); own, largest: 1.5221032745315203e-17 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | B | off | m2 | own, smallest: 9.000745402257244e-18 (3); own, largest: 1.1551925573022781e-21 (3); M c: 5.318094855394025e-23 (3) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | B | off | m3 | M c: 0.0 (1) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | B | off | E+P | own, smallest: 8.605883420709402e-18 (5); own, largest: 8.605882332907686e-18 (5) | 1e-13 | pass
+K1 | jupiter_crm_dry_small | B | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | jupiter_crm_dry_small | B | off | E+rho|g|z | own, smallest: 7.592244589363996e-09 (2); own, largest: 7.592243487813386e-09 (2) | none | reported
+  jupiter_crm_dry_small-prototype-B-closure_off-filter_off: TEST ONLY; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_key | key off, base | off | mass | own, smallest: 6.764997911602573e-18 (4); own, largest: 6.764997911602573e-18 (4) | none | reported
+K1 | straka_key | key off, base | off | m2 | M c: 7.698473863166897e-20 (15) | none | reported
+K1 | straka_key | key off, base | off | m3 | M c: 0.0 (1) | none | reported
+K1 | straka_key | key off, base | off | E+P | own, smallest: 1.2016228366386237e-17 (6); own, largest: 1.2016228366386237e-17 (6) | none | reported
+K1 | straka_key | key off, base | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_key | key off, base | off | E+rho|g|z | own, smallest: 8.082435210256124e-11 (20); own, largest: 8.082435209602865e-11 (20) | none | reported
+  straka_key-base-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | straka_key | key off, prototype | off | mass | own, smallest: 6.764997911602573e-18 (4); own, largest: 6.764997911602573e-18 (4) | none | reported
+K1 | straka_key | key off, prototype | off | m2 | M c: 7.698473863166897e-20 (15) | none | reported
+K1 | straka_key | key off, prototype | off | m3 | M c: 0.0 (1) | none | reported
+K1 | straka_key | key off, prototype | off | E+P | own, smallest: 1.2016228366386237e-17 (6); own, largest: 1.2016228366386237e-17 (6) | none | reported
+K1 | straka_key | key off, prototype | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_key | key off, prototype | off | E+rho|g|z | own, smallest: 8.082435210256124e-11 (20); own, largest: 8.082435209602865e-11 (20) | none | reported
+  straka_key-prototype-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_single_key | key off, base | off | mass | own, smallest: 6.764997911602573e-18 (4); own, largest: 6.764997911602573e-18 (4) | none | reported
+K1 | straka_single_key | key off, base | off | m2 | M c: 7.698473863166897e-20 (15) | none | reported
+K1 | straka_single_key | key off, base | off | m3 | M c: 0.0 (1) | none | reported
+K1 | straka_single_key | key off, base | off | E+P | own, smallest: 1.2016228366386237e-17 (6); own, largest: 1.2016228366386237e-17 (6) | none | reported
+K1 | straka_single_key | key off, base | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single_key | key off, base | off | E+rho|g|z | own, smallest: 8.082435210256124e-11 (20); own, largest: 8.082435209602865e-11 (20) | none | reported
+  straka_single_key-base-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | straka_single_key | key off, prototype | off | mass | own, smallest: 6.764997911602573e-18 (4); own, largest: 6.764997911602573e-18 (4) | none | reported
+K1 | straka_single_key | key off, prototype | off | m2 | M c: 7.698473863166897e-20 (15) | none | reported
+K1 | straka_single_key | key off, prototype | off | m3 | M c: 0.0 (1) | none | reported
+K1 | straka_single_key | key off, prototype | off | E+P | own, smallest: 1.2016228366386237e-17 (6); own, largest: 1.2016228366386237e-17 (6) | none | reported
+K1 | straka_single_key | key off, prototype | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single_key | key off, prototype | off | E+rho|g|z | own, smallest: 8.082435210256124e-11 (20); own, largest: 8.082435209602865e-11 (20) | none | reported
+  straka_single_key-prototype-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | counterflow_uniform | key off, base | off | mass | own, smallest: 1.6822809717600717e-17 (1); own, largest: 1.6822809700834388e-17 (1) | none | reported
+K1 | counterflow_uniform | key off, base | off | m2 | M c: 2.6384629377459857e-25 (10); information only, own, smallest: 1.4150345302185e-17 (10); information only, own, largest: 8.377713127935524e-24 (10) | none | reported
+K1 | counterflow_uniform | key off, base | off | m3 | M c: 6.767631065763698e-25 (5); information only, own, smallest: 2.1730490905901435e-17 (5); information only, own, largest: 2.1730488169334164e-17 (5) | none | reported
+K1 | counterflow_uniform | key off, base | off | E+P | own, smallest: 2.2467689033414626e-17 (1); own, largest: 2.2467689001511418e-17 (1) | none | reported
+K1 | counterflow_uniform | key off, base | off | m1 | not read, not computed; scale: open | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | counterflow_uniform | key off, base | off | E+rho|g|z | own, smallest: 2.2467689033414626e-17 (1); own, largest: 2.2467689001511418e-17 (1) | none | reported
+  counterflow_uniform-base-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | counterflow_uniform | key off, prototype | off | mass | own, smallest: 1.6822809717600717e-17 (1); own, largest: 1.6822809700834388e-17 (1) | none | reported
+K1 | counterflow_uniform | key off, prototype | off | m2 | M c: 2.6384629377459857e-25 (10); information only, own, smallest: 1.4150345302185e-17 (10); information only, own, largest: 8.377713127935524e-24 (10) | none | reported
+K1 | counterflow_uniform | key off, prototype | off | m3 | M c: 6.767631065763698e-25 (5); information only, own, smallest: 2.1730490905901435e-17 (5); information only, own, largest: 2.1730488169334164e-17 (5) | none | reported
+K1 | counterflow_uniform | key off, prototype | off | E+P | own, smallest: 2.2467689033414626e-17 (1); own, largest: 2.2467689001511418e-17 (1) | none | reported
+K1 | counterflow_uniform | key off, prototype | off | m1 | not read, not computed; scale: open | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | counterflow_uniform | key off, prototype | off | E+rho|g|z | own, smallest: 2.2467689033414626e-17 (1); own, largest: 2.2467689001511418e-17 (1) | none | reported
+  counterflow_uniform-prototype-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | jupiter_crm_dry_small | key off, base | off | mass | own, smallest: 1.9685471648897505e-17 (1); own, largest: 1.9685469514984216e-17 (1) | none | reported
+K1 | jupiter_crm_dry_small | key off, base | off | m2 | own, smallest: 1.0838211948115213e-17 (19); own, largest: 1.3910591414914445e-21 (19); M c: 6.403762869293771e-23 (19) | none | reported
+K1 | jupiter_crm_dry_small | key off, base | off | m3 | M c: 0.0 (1) | none | reported
+K1 | jupiter_crm_dry_small | key off, base | off | E+P | own, smallest: 8.124517499496462e-18 (11); own, largest: 8.124516474926963e-18 (11) | none | reported
+K1 | jupiter_crm_dry_small | key off, base | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | jupiter_crm_dry_small | key off, base | off | E+rho|g|z | own, smallest: 7.589284982640458e-09 (2); own, largest: 7.589283881335555e-09 (2) | none | reported
+  jupiter_crm_dry_small-base-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | jupiter_crm_dry_small | key off, prototype | off | mass | own, smallest: 1.9685471648897505e-17 (1); own, largest: 1.9685469514984216e-17 (1) | none | reported
+K1 | jupiter_crm_dry_small | key off, prototype | off | m2 | own, smallest: 1.0838211948115213e-17 (19); own, largest: 1.3910591414914445e-21 (19); M c: 6.403762869293771e-23 (19) | none | reported
+K1 | jupiter_crm_dry_small | key off, prototype | off | m3 | M c: 0.0 (1) | none | reported
+K1 | jupiter_crm_dry_small | key off, prototype | off | E+P | own, smallest: 8.124517499496462e-18 (11); own, largest: 8.124516474926963e-18 (11) | none | reported
+K1 | jupiter_crm_dry_small | key off, prototype | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | jupiter_crm_dry_small | key off, prototype | off | E+rho|g|z | own, smallest: 7.589284982640458e-09 (2); own, largest: 7.589283881335555e-09 (2) | none | reported
+  jupiter_crm_dry_small-prototype-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka | key off, base | off | mass | own, smallest: 1.4924430021709802e-17 (5); own, largest: 1.4924430021709802e-17 (5) | none | reported
+K1 | straka | key off, base | off | m2 | M c: 4.5891909370944893e-20 (8) | none | reported
+K1 | straka | key off, base | off | m3 | M c: 0.0 (1) | none | reported
+K1 | straka | key off, base | off | E+P | own, smallest: 1.0870356014353372e-17 (12); own, largest: 1.0870356014353372e-17 (12) | none | reported
+K1 | straka | key off, base | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka | key off, base | off | E+rho|g|z | own, smallest: 5.074646349151836e-11 (20); own, largest: 5.074646348894315e-11 (20) | none | reported
+  straka-base-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | straka | key off, prototype | off | mass | own, smallest: 1.4924430021709802e-17 (5); own, largest: 1.4924430021709802e-17 (5) | none | reported
+K1 | straka | key off, prototype | off | m2 | M c: 4.5891909370944893e-20 (8) | none | reported
+K1 | straka | key off, prototype | off | m3 | M c: 0.0 (1) | none | reported
+K1 | straka | key off, prototype | off | E+P | own, smallest: 1.0870356014353372e-17 (12); own, largest: 1.0870356014353372e-17 (12) | none | reported
+K1 | straka | key off, prototype | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka | key off, prototype | off | E+rho|g|z | own, smallest: 5.074646349151836e-11 (20); own, largest: 5.074646348894315e-11 (20) | none | reported
+  straka-prototype-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_single | key off, base | off | mass | own, smallest: 1.4924430021709802e-17 (5); own, largest: 1.4924430021709802e-17 (5) | none | reported
+K1 | straka_single | key off, base | off | m2 | M c: 4.5891909370944893e-20 (8) | none | reported
+K1 | straka_single | key off, base | off | m3 | M c: 0.0 (1) | none | reported
+K1 | straka_single | key off, base | off | E+P | own, smallest: 1.0870356014353372e-17 (12); own, largest: 1.0870356014353372e-17 (12) | none | reported
+K1 | straka_single | key off, base | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single | key off, base | off | E+rho|g|z | own, smallest: 5.074646349151836e-11 (20); own, largest: 5.074646348894315e-11 (20) | none | reported
+  straka_single-base-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | straka_single | key off, prototype | off | mass | own, smallest: 1.4924430021709802e-17 (5); own, largest: 1.4924430021709802e-17 (5) | none | reported
+K1 | straka_single | key off, prototype | off | m2 | M c: 4.5891909370944893e-20 (8) | none | reported
+K1 | straka_single | key off, prototype | off | m3 | M c: 0.0 (1) | none | reported
+K1 | straka_single | key off, prototype | off | E+P | own, smallest: 1.0870356014353372e-17 (12); own, largest: 1.0870356014353372e-17 (12) | none | reported
+K1 | straka_single | key off, prototype | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single | key off, prototype | off | E+rho|g|z | own, smallest: 5.074646349151836e-11 (20); own, largest: 5.074646348894315e-11 (20) | none | reported
+  straka_single-prototype-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | c1_uniform | key off, base | off | mass | own, smallest: 6.381065754834391e-18 (14); own, largest: 6.381065754834391e-18 (14) | none | reported
+K1 | c1_uniform | key off, base | off | m2 | M c: 0.0 (1) | none | reported
+K1 | c1_uniform | key off, base | off | m3 | M c: 0.0 (1) | none | reported
+K1 | c1_uniform | key off, base | off | E+P | own, smallest: 6.479223213106247e-18 (16); own, largest: 6.479223213106247e-18 (16) | none | reported
+K1 | c1_uniform | key off, base | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | c1_uniform | key off, base | off | E+rho|g|z | own, smallest: 6.479223213106247e-18 (16); own, largest: 6.479223213106247e-18 (16) | none | reported
+  c1_uniform-base-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | c1_uniform | key off, prototype | off | mass | own, smallest: 6.381065754834391e-18 (14); own, largest: 6.381065754834391e-18 (14) | none | reported
+K1 | c1_uniform | key off, prototype | off | m2 | M c: 0.0 (1) | none | reported
+K1 | c1_uniform | key off, prototype | off | m3 | M c: 0.0 (1) | none | reported
+K1 | c1_uniform | key off, prototype | off | E+P | own, smallest: 6.479223213106247e-18 (16); own, largest: 6.479223213106247e-18 (16) | none | reported
+K1 | c1_uniform | key off, prototype | off | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | c1_uniform | key off, prototype | off | E+rho|g|z | own, smallest: 6.479223213106247e-18 (16); own, largest: 6.479223213106247e-18 (16) | none | reported
+  c1_uniform-prototype-off-closure_off-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka | key off, base | on | mass | own, smallest: 1.4924430021709802e-17 (5); own, largest: 1.4924430021709802e-17 (5) | none | reported
+K1 | straka | key off, base | on | m2 | M c: 4.5891909370944893e-20 (8) | none | reported
+K1 | straka | key off, base | on | m3 | M c: 0.0 (1) | none | reported
+K1 | straka | key off, base | on | E+P | own, smallest: 1.0870356014353372e-17 (12); own, largest: 1.0870356014353372e-17 (12) | none | reported
+K1 | straka | key off, base | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka | key off, base | on | E+rho|g|z | own, smallest: 5.074646349151836e-11 (20); own, largest: 5.074646348894315e-11 (20) | none | reported
+  straka-base-off-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | straka | key off, prototype | on | mass | own, smallest: 1.4924430021709802e-17 (5); own, largest: 1.4924430021709802e-17 (5) | none | reported
+K1 | straka | key off, prototype | on | m2 | M c: 4.5891909370944893e-20 (8) | none | reported
+K1 | straka | key off, prototype | on | m3 | M c: 0.0 (1) | none | reported
+K1 | straka | key off, prototype | on | E+P | own, smallest: 1.0870356014353372e-17 (12); own, largest: 1.0870356014353372e-17 (12) | none | reported
+K1 | straka | key off, prototype | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka | key off, prototype | on | E+rho|g|z | own, smallest: 5.074646349151836e-11 (20); own, largest: 5.074646348894315e-11 (20) | none | reported
+  straka-prototype-off-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | straka_single | key off, base | on | mass | own, smallest: 1.4924430021709802e-17 (5); own, largest: 1.4924430021709802e-17 (5) | none | reported
+K1 | straka_single | key off, base | on | m2 | M c: 4.5891909370944893e-20 (8) | none | reported
+K1 | straka_single | key off, base | on | m3 | M c: 0.0 (1) | none | reported
+K1 | straka_single | key off, base | on | E+P | own, smallest: 1.0870356014353372e-17 (12); own, largest: 1.0870356014353372e-17 (12) | none | reported
+K1 | straka_single | key off, base | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single | key off, base | on | E+rho|g|z | own, smallest: 5.074646349151836e-11 (20); own, largest: 5.074646348894315e-11 (20) | none | reported
+  straka_single-base-off-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | straka_single | key off, prototype | on | mass | own, smallest: 1.4924430021709802e-17 (5); own, largest: 1.4924430021709802e-17 (5) | none | reported
+K1 | straka_single | key off, prototype | on | m2 | M c: 4.5891909370944893e-20 (8) | none | reported
+K1 | straka_single | key off, prototype | on | m3 | M c: 0.0 (1) | none | reported
+K1 | straka_single | key off, prototype | on | E+P | own, smallest: 1.0870356014353372e-17 (12); own, largest: 1.0870356014353372e-17 (12) | none | reported
+K1 | straka_single | key off, prototype | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | straka_single | key off, prototype | on | E+rho|g|z | own, smallest: 5.074646349151836e-11 (20); own, largest: 5.074646348894315e-11 (20) | none | reported
+  straka_single-prototype-off-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+K1 | c1_uniform | key off, base | on | mass | own, smallest: 6.381065754834391e-18 (14); own, largest: 6.381065754834391e-18 (14) | none | reported
+K1 | c1_uniform | key off, base | on | m2 | M c: 0.0 (1) | none | reported
+K1 | c1_uniform | key off, base | on | m3 | M c: 0.0 (1) | none | reported
+K1 | c1_uniform | key off, base | on | E+P | own, smallest: 6.479223213106247e-18 (16); own, largest: 6.479223213106247e-18 (16) | none | reported
+K1 | c1_uniform | key off, base | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | c1_uniform | key off, base | on | E+rho|g|z | own, smallest: 6.479223213106247e-18 (16); own, largest: 6.479223213106247e-18 (16) | none | reported
+  c1_uniform-base-off-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: not recorded; in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 492af190771f2a2b56c8902b6135cdc3e93f5f63b00f16dcf3d65d95cdfbb7ab, README 944617dffbdeeb21745f0f2720dcbd6bf6ba433ee70cbd43a0b214396e80e80b
+K1 | c1_uniform | key off, prototype | on | mass | own, smallest: 6.381065754834391e-18 (14); own, largest: 6.381065754834391e-18 (14) | none | reported
+K1 | c1_uniform | key off, prototype | on | m2 | M c: 0.0 (1) | none | reported
+K1 | c1_uniform | key off, prototype | on | m3 | M c: 0.0 (1) | none | reported
+K1 | c1_uniform | key off, prototype | on | E+P | own, smallest: 6.479223213106247e-18 (16); own, largest: 6.479223213106247e-18 (16) | none | reported
+K1 | c1_uniform | key off, prototype | on | m1 | not read, not computed | - | not run (until Sihe, Jiheng and Xinyue all confirm it)
+K1 | c1_uniform | key off, prototype | on | E+rho|g|z | own, smallest: 6.479223213106247e-18 (16); own, largest: 6.479223213106247e-18 (16) | none | reported
+  c1_uniform-prototype-off-closure_on-filter_off: no label; 20 accepted, 0 rejected; ended: all steps taken; floors in accepted steps: none mark, none exempt under F3 (no floor to judge); in rejected attempts: none; steps with a cut transfer: 0; libsnap_release.so SHA-256 5001131a2f85d79e7dc6f9a4d17cef0535fa25dfad3cc2c869989aea21caef53, README a7a30376f674a568df5dd058f20859e8add7046e2885b4703d1ff1231255600e
+
+scored rows by face rule: {'D': {'pass': 34}, 'P': {'pass': 34}, 'B': {'pass': 34}}
+scored rows 102: {'pass': 102}; rows that are not a pass: 0; runs not usable: 0; reported rows: 80
+tally: total 102 = passes 102 + misses 0 + OPEN 0 + other (marked, ended early, no run) 0
+OPEN rows: none
+line K1, face rule D: 32 of 32 rows pass; all scored rows pass; vertical momentum: not run
+line K1, face rule P: 32 of 32 rows pass; all scored rows pass; vertical momentum: not run
+line K1, face rule B: 32 of 32 rows pass; all scored rows pass; vertical momentum: not run
+line K2, face rule D: 2 of 2 rows pass; all scored rows pass
+line K2, face rule P: 2 of 2 rows pass; all scored rows pass
+line K2, face rule B: 2 of 2 rows pass; all scored rows pass
