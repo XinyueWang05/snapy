@@ -60,26 +60,24 @@ Linfeng confirmed the split in `1796803629.233249`.
 
 - **Q1, native Zarr library.** Choose a small in-house writer using libzstd
   or a library. Lane 3's fallback is zarrs through its C FFI. [CANOE-107][q1]
-- **Q2, cubed-sphere layout.** Choose an explicit face axis or the current
-  3×2 tiling. Align native Zarr, BP5 global selections and the website reader,
-  and confirm the NCZarr per-block representation. [CANOE-108][q2]
-- **Q3, write cost.** Set a per-step budget for lanes 3–5 before timing and
-  decide how to account for the async and SST queues. [CANOE-109][q3]
+- **Q2, cubed-sphere layout.** Ruled: an explicit face axis,
+  `[time, x1, face, x3, x2]`. [CANOE-108][q2]
+- **Q3, write cost.** Cost is measured before review. **Still open, for
+  Cheng:** the write limits for lanes 3–5. Those lanes may propose numbers.
+  Lane 6's provisional limits, in its gate 8, do not apply to them.
+  [CANOE-109][q3] · [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124)
 - **Q4, async collectives.** Keep collectives on the step thread as lane 4
   proposes, or allow a separate worker communicator with a defined failure
   protocol. This includes lane 6’s per-step tile exchange. [CANOE-110][q4]
-- **Q5, website layout on the cubed sphere.** Decide whether the site
-  consumes a face axis or per-face products and who publishes its metadata.
+- **Q5, website layout on the cubed sphere.** Ruled: per-face pyramids, with
+  no regridding in the model. Lane 6 writes one array per level with a face
+  axis, plus `lon` and `lat`. The browser does the projection.
   [CANOE-111][q5]
-- **Lane 6 chunk shape and ownership.** Retain lane 6's **256×256**
-  horizontal chunk contract. Decide how the site should receive those chunks
-  when a 256×256 grid crosses a block edge or a face boundary. Can Zoey's
-  smaller block-aligned storage chunks feed a website product that preserves
-  256×256 while honoring lane 3's one-writer-per-chunk requirement? Decide
-  who owns those chunks and whether a separate publication step is needed.
-  Also rule on x1 extent, edge chunks, and ownership of coordinates and
-  reduced fields. The numbers and evidence limits are below.
-  [CANOE-115][chunk-ruling]
+- **Lane 6 chunk shape and ownership.** Ruled: 256×256 horizontal tiles.
+  Lane 6 gives the chunk owner, the tile exchange and the publish order. Its
+  x1 extent of 1 is a proposal. **Still open:** who writes the coordinate and
+  reduced-field chunks. Lane 6 names a writer only for `time`, the root. Lane 3
+  names the blocks for its own store. [CANOE-115][chunk-ruling]
 - **Q6, packaging.** Decide whether release wheels enable native Zarr and
   ADIOS2, including whether libzstd ships with Zarr. Confirm CI coverage
   for those configurations. [CANOE-112][q6]
@@ -108,17 +106,33 @@ Linfeng confirmed the split in `1796803629.233249`.
   readers see between drains. Lane 6 asks about quantization ranges,
   cut-cell weights, model versus pressure levels and transform scales.
   Each lane’s Questions subsection carries the detailed alternatives.
-- **NCZarr stores.** May the first PR write only per-block stores and refuse
-  `combine: true`, or must it also write a root-combined store?
-- **NCZarr chunk shape and block alignment.** For the shared lanes 2, 3 and 6
-  ruling, should Linfeng use one full vertical column stack over tiles of
-  up to 256×256, with the block owner writing each chunk of its store?
-  Must the chunks align with block edges or match the block shape?
+- **NCZarr stores.** Settled: merged in
+  [#459](https://github.com/chengcli/snapy/pull/459) under CANOE-118. `type: nczarr`
+  writes one store per block and never combines them. An explicit
+  `combine: true` is refused by name at setup.
+  [Refusal](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L351-L357) ·
+  [No merge](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/netcdf.cpp#L320-L329)
+- **NCZarr chunk shape and block alignment.** Settled for lane 2: merged in
+  [#459](https://github.com/chengcli/snapy/pull/459) under CANOE-115. Each
+  field chunk holds one record, the block's whole x1 extent and a horizontal
+  tile of at most 256×256. Each store holds one block, so no chunk crosses a
+  block edge, and the block's owner writes every chunk. A chunk is smaller
+  than the block when a horizontal extent exceeds 256. Lanes 3 and 6 give
+  their chunk shapes in their own sections.
+  [Merged chunking](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/netcdf.cpp#L254-L268) ·
+  [Shape test](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/tests/test_nczarr_python.py#L162-L165) ·
   [CANOE-115][chunk-ruling]
-- **NCZarr compression.** Should the first PR ship uncompressed, or must it
-  support a filter and verify it in the configure probe?
-- **NCZarr version floor and CI.** Is netCDF-C 4.8.1 the minimum supported
-  version, and which CI job builds with `NCZARR=ON`?
+- **NCZarr compression.** Settled for the merged writer (#459): stores are
+  uncompressed, and the `compression` key is refused by name. The configure
+  probe tests no filter.
+  [Type row](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L249-L259) ·
+  [Key refusal](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L312-L324)
+- **NCZarr version floor and CI.** Settled: merged in #459 under CANOE-120.
+  Configure requires netCDF-C 4.8.1 or later built with NCZarr, and a store
+  probe that passes. The Ubuntu job `build-and-test-nczarr` builds with
+  `NCZARR=ON`.
+  [Version check and probe](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/cmake/parameters.cmake#L49-L63) ·
+  [CI job](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/.github/workflows/ci.yml#L214-L275)
 
 #### Chunk shape and writer ownership inputs
 
@@ -126,7 +140,7 @@ Linfeng confirmed the split in `1796803629.233249`.
 | --- | --- | --- |
 | 2, NCZarr (Linfeng) | `(1, nx1, ≤256, ≤256)` and chunks aligned to block edges. The rank that owns the block writes its per-block store and metadata. | The kickoff read-back reports bitwise float32 equality for supported configurations on netCDF-C 4.10.1, including blosc on a 2×256×256 array stored in 128×128 chunks. Distributed writer, block stitching, and write-cost numbers for this proposal are unavailable. Kickoff messages `1796799863.238719` (read-back and tuple) and `1796801063.628449` (Cheng's attribution and block alignment). |
 | 3, native Zarr v3 (Jiheng) | One writer per chunk, implemented by assigning each whole shard and all its inner chunks to one block owner. Shards are `[1, nc1, nc3, nc2]` for slabs or `[1, nc1, 1, nc3, nc2]` for the cubed sphere. Proposed slab inner chunks are `[1, 1, nc3, nc2]`, with a singleton face axis for the cubed sphere. Overrides divide the block. The root publishes shared metadata. | The Python model used 24 blocks on 6 processes, shards `[1,6,1,4,4]` and inner chunks `[1,6,1,2,2]`. It reported 48 distinct shard keys per step and 140,544 stored bytes versus 110,592 raw for `rho`. Production 256×256 performance numbers are unavailable. `lane3-zarr-v3-draft.md`, lines 84–89 and 166–183. |
-| 6, website output (Zoey) | **256×256** is the horizontal contract. In the proposed `.ms.zarr` store, the process owning a chunk’s first cell gathers tiles and writes it. Root publishes level metadata and `0/time/zarr.json` last. Block alignment at ≤256 remains open under CANOE-115. | Zoey reports local-server reads. Jiheng reports full-column, single-level prototype writes on a different grid and machine. The RTT figures are calculated. SNAPy pyramid write cost is unmeasured. [Measurements](#reported-read-requests-and-write-costs-for-the-lane-6-chunk-decision) |
+| 6, website output (Zoey) | **256×256** is the horizontal contract. In the proposed `.ms.zarr` store, the process owning a chunk’s first cell gathers tiles and writes it. Root publishes level metadata and `0/time/zarr.json` last. CANOE-115 keeps 256×256 tiles. | Zoey reports local-server reads. Jiheng reports full-column, single-level prototype writes on a different grid and machine. The RTT figures are calculated. SNAPy pyramid write cost is unmeasured. [Measurements](#reported-read-requests-and-write-costs-for-the-lane-6-chunk-decision) |
 
 The current cubed-sphere panel and process maps give the block boundaries and
 ownership that any proposed stored layout needs to account for.
@@ -179,15 +193,17 @@ state dump and budget's observe/save/load hooks on their existing paths.
 | `open(stream)` | Once per output entry per process, shared by that process's local blocks. Pass the file ID, directory, basename, resolved options and fresh/resume state. Open lazily on the first due step after the counters are known. A per-step file sink can still open and close its physical file within a write. |
 | `begin_step(time, file_number)` | Once per due stream per process. Use the pre-increment counter. Track arrivals by stream and counter, including blocks with an empty selection. |
 | `write(context, frame)` | Once per contributing local block. The step thread supplies an immutable context with block ID, process rank, local and global extents, offsets, face and panel location, slice offsets, coordinate values and field metadata. A sink can issue one put per field. Deferred puts retain owned buffers until completion. |
-| `end_step()` | Once per step on every process, after all of its local blocks have checked in, including blocks with an empty selection and whether or not `combine` is set. The step's collectives and failure sharing are not part of it. They run in the merge, which the stream calls right after `end_step`, in the same stream order on all processes, and only when `combine` is true. |
-| `end_step()` — CANOE-130 ruling | Supersedes the proposal in the row above: `end_step` runs on the process's real local block count, and the step's collectives and failure sharing run in the merge right after `end_step`. |
+| `end_step()` | Once per step on every process, after all of its local blocks have checked in, including blocks with an empty selection and whether or not `combine` is set. The step's collectives and failure sharing are not part of it. They run in the merge, which the stream calls right after `end_step`, in the same stream order on all processes, and only when `combine` is true. Ruled in CANOE-130 and merged in [#433](https://github.com/chengcli/snapy/pull/433). [Merged step end](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L469-L482) |
 | `close()` | Once for each opened stream, after outstanding work completes and before process-group shutdown. Propagate errors with the stream, step and, for a block write, block ID. Closing a stream must not create a final gridded record. |
 
 Construct the context while the block and its coordinates are available.
 The current layout distinguishes a block rank from its owning process and
 maps cubed-sphere faces into a 3×2 panel grid. Supplying both face-local
-indices and panel placement lets a sink implement Cheng's eventual layout
-ruling. For any synchronous device sink, the step thread synchronizes the
+indices and panel placement lets each sink choose its layout. On main,
+NetCDF and PNetCDF keep the 3×2 panel mosaic, and the ADIOS2 sink writes the
+explicit face axis of CANOE-108
+([layouts](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/adios2.cpp#L6-L9)).
+For any synchronous device sink, the step thread synchronizes the
 producing stream before each put. The sink owns references to the exact
 buffers it passes, including cast and packed temporaries, until end-of-step
 completion. Borrowed storage must remain stable throughout. Lane 4’s queued path would receive
@@ -211,7 +227,7 @@ entry point for new keys and validate format-specific values at setup.
 | Proposed spelling in an output entry | Meaning and compatibility question |
 | --- | --- |
 | `precision: float32` or `float64` | Request the stored field type per stream. Preserve omitted-key behavior. NetCDF uses `double_precision` for fields, time, and cell and face coordinates. PNetCDF refuses double precision and slice lists at setup. I propose accepting equivalent old and new precision settings on NetCDF and rejecting conflicting explicit settings. Cheng decides the alias policy for new formats and whether time and coordinate precisions are format-specific. [NetCDF types][netcdf-layout] · [PNetCDF refusals][l1-pnetcdf] |
-| `chunks`, `shards`, `compression` | Reserve these for sinks that implement them. The sink validates rank, extents and allowed codecs. Zarr v3 proposes block shards and zstd. NCZarr proposes per-block stores without compression. Their shapes, alignment and defaults await the existing rulings. |
+| `chunks`, `shards`, `compression` | Reserve these for sinks that implement them. The sink validates rank, extents and allowed codecs. Zarr v3 proposes block shards and zstd. NCZarr merged with fixed chunks and no compression, and it refuses all three keys. No type on main implements them yet ([type table](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L225-L287)). **Still open:** the shapes, alignment and defaults for Zarr v3. |
 | `engine`, `engine_params` | Lane 5 proposes `type: adios2` with BP5, then SST. Pass the parameter map to that sink and diagnose these keys on unrelated formats. |
 | `type` | Keep `netcdf`, `pnetcdf`, `budget` and `restart`. Lanes 2, 3 and 5 would register `nczarr`, `zarr` and `adios2` respectively, each with its build check and allowed keys. An unavailable new format should fail at setup with its name and required build option. |
 
@@ -392,10 +408,10 @@ Current PNetCDF defaults to on for Linux and off for Apple. [Sink][sink] ·
 
 Use `<output_dir>/<basename>.<file_id>.zarr/` with arrays per field and
 coordinate, `dimension_names`, axis, units and long name metadata, and NaN
-fill for unwritten data. Keep `[time, x1, x3, x2]` for slabs and propose
+fill for unwritten data. Use `[time, x1, x3, x2]` for slabs and
 `[time, x1, face, x3, x2]` for the cubed sphere, leaving panel coordinates
-unshifted and representing lon and lat as `[face, x3, x2]`. A 3×2 ruling
-changes the index mapping without changing single-writer ownership. Write
+unshifted and representing lon and lat as `[face, x3, x2]`.
+[CANOE-108][q2] Write
 float64 time, comparing its float32 cast against the default NetCDF time.
 For fields missing an axis, use the blocks at index zero along that axis.
 Static coordinates use the matching edge blocks. [Panel map][panel] ·
@@ -410,20 +426,41 @@ to refuse unsupported keys
 by name, including oversized shards, ghosts, other codecs, and the ADIOS2
 `engine` option. A slice or sum along an axis split over blocks is refused by
 name at setup, and accepted along an unsplit axis. [CANOE-129](https://fridica.atlassian.net/browse/CANOE-129)
+**Proposed:** the `zarr` type row lists float32 and float64. Of the float32
+fields, only those being summed are widened to float64, so that accepted sums
+match NetCDF, and the sink narrows once at the end. `precision: float64` data
+is never narrowed. Integer, bool and half-precision fields are still cast to
+float64. `to_host()` without an argument behaves as it does today: it copies
+every field to the host and casts it to float64. With or without the cast,
+`to_host` always copies, so a field that keeps its dtype never shares memory
+with the model. [Host copy on main](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L71-L78)
 A face-grid field is written when its face axis lies in one block, with nc+1
 points along that axis in the shard, and refused by name when the axis is
 split. Horizontal face-grid fields on the cubed sphere stay refused.
 [CANOE-128](https://fridica.atlassian.net/browse/CANOE-128) Proposed `compression` values
 are `zstd` (the library default level), `zstd:<level>`, and `none`.
-Decide whether to alias `double_precision` to `precision: float64`. Keep the
-sink's internal end-of-step publication independent of the user combine
-option.
+Decide whether to alias `double_precision` to `precision: float64`. **Proposed:**
+publish in the combine call right after `end_step`, and refuse
+`combine: false` by name at setup. The refusal tests the value of `combine`,
+so options built in code are caught, and the sink repeats the check at every
+step in case options change after setup. It cannot leave this to the merge,
+because the stream skips the merge when `combine` is false. The merge uses
+`run_on_root`, not `combine_on_root`. `combine_on_root` waits for
+`blocks_per_process` calls, but the stream calls the merge once per step on
+each process, so with more than one block per process it would never complete.
+[Merge call](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L472-L482) ·
+[Call count](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L668-L726)
+Also refuse by name a deck that lists a
+restart output before a `zarr` output or a lane 6 multiscale output. In that
+order the restart file counts the step before the store publishes it, so a
+crash in between leaves the store one step behind.
 
 Each block writes its shards by temporary file and rename. After the final
 block of each process checks in, the ranks rendezvous and the root writes
 the time chunk, atomically replaces each array's metadata and publishes
-`time/zarr.json` last. Shared root failures propagate through the existing
-status reduction. A reader using `len(time)` as its committed length can
+`time/zarr.json` last. **Proposed:** a failure on any rank is shared before
+the root publishes, as proposed below. A failure of the root's own work
+propagates through the existing status reduction. A reader using `len(time)` as its committed length can
 slice arrays to that extent. A plain xarray open during successive renames
 can encounter inconsistent lengths. A single consolidated metadata update
 is an alternative pending a ruling and has v3 compatibility limits.
@@ -431,12 +468,61 @@ is an alternative pending a ruling and has v3 compatibility limits.
 
 A fresh run recreates the stream. After resume at restored `file_number=n`,
 the root requires a time array with at least `n` steps and
-`time[n-1] ≤` the resumed write time. It makes steps beyond `n` invisible
-by shrinking metadata and overwrites retry shards whole. A store behind
+`time[n-1] ≤` the resumed write time. **Proposed:** it truncates the store to
+`n` steps, shrinking `time` first, and only then replaces retried shards
+whole, the first step's through the staging step below. A store behind
 the restart counter would raise an error naming the stream and counts.
 The time check cannot catch every reorder of outputs because the counter
-is restored by position. [Restart dump][restart-dump] ·
+is restored by position. **Proposed:** adding a `zarr` output before the
+restart output in a resumed run stays an error when the counter it takes over
+is ahead of its store. The message names the position-based output counter as
+a possible cause. [Restart dump][restart-dump] ·
 [Counter restore][restart-restore]
+
+**Proposed failure sharing.** The sink catches a write error on any rank and
+keeps it until the combine call, which starts with an allreduce of a failure
+flag. If any rank failed, every rank throws and the root publishes nothing
+for that step. Publishing a step waits for that step's own writes on every
+rank and uses that step's own time, also when lane 4's queue is on.
+
+**Proposed first step.** On a stream's first step in a run, each rank writes
+its shards to a staging directory beside the store, on the same filesystem.
+In the combine call the root then:
+
+1. prepares the store. A fresh run renames any old store to an unused sibling
+   name on the same filesystem, logs that path, and creates the new store with
+   time length zero. It never deletes a store in place. A restart checks the
+   names, shapes, shards, dtypes and codecs against the deck, then shrinks
+   `time` first and the field arrays second;
+2. moves in exactly the shards it expects, and fails if one is missing;
+3. publishes the step, growing the field arrays first and `time` last;
+4. on a fresh run, removes the renamed copy.
+
+The root removes the renamed copy only after the first step is published. If
+the run fails before that, the copy stays and the error names its path. The
+path is also logged at the rename, since a killed run raises no error. This
+order is open to objections until noon EST on 2026-12-31.
+
+Steps 2 and 3 are the same for fresh runs and restarts. Create or truncate,
+move, and publish are separate helpers that accept several levels, so that
+lane 6 can reuse them. Lane 3 passes one level.
+
+A failed restart check leaves the old store untouched. Later steps write
+straight into the store.
+A store shorter than the restart file expects remains an error. None of this
+is built or tested in SNAPy.
+
+**Proposed all-fill rule, open to objections until noon EST on 2026-12-31 and
+subject to anything CANOE-127 says.** SNAPy always writes full shards and also
+stores all-fill inner chunks, so that NaN bits are kept. The port must change
+the prototype encoder, which skips all-fill chunks today.
+
+No old shard may become visible again after a resume. Shrinking the metadata
+leaves old shards on disk, so each retried shard is replaced whole before
+`time` grows over it. This works because a field shard holds exactly one step;
+a `shards` or `chunks` override that spans several steps is refused by name.
+A `time` chunk can hold several steps. For each step the root replaces that
+chunk whole, with the committed times, the new time, and fill after it.
 
 ### Evidence and gates
 
@@ -464,7 +550,23 @@ for the six-panel runs. The proposed CI row enables `ZARR` and adds xarray and
 pinned versions of zarr-python, numcodecs and libzstd. Only that row pins
 them and requires byte identity with zarr-python. Elsewhere the test compares
 the bytes outside the zstd payloads and the decoded frames.
-[CANOE-127](https://fridica.atlassian.net/browse/CANOE-127) Measure write cost against Q3 after its budget is set.
+[CANOE-127](https://fridica.atlassian.net/browse/CANOE-127) **Proposed,
+open to objections until noon EST on 2026-12-31 and subject to anything
+CANOE-127 says:** the CI reference uses zarr-python 3.1.6, the prototype's
+version, and sets `zarr.config.set({"array.write_empty_chunks": True})`
+globally. The setting is not recorded in `zarr.json`, and in 3.1.6
+`open_array(config=...)` on an existing array silently ignores it. Zoey
+measured zarr-python 3.1.6 and 3.5.0. By default an all-fill shard gets no
+file, all-fill inner chunks are marked missing, and a chunk of NaNs with other
+bits reads back as the fill NaN. With the setting on, everything is stored and
+the bits are kept. Byte identity with SNAPy's own shards is untested.
+**Proposed cast test:** a
+signaling NaN in an unsummed float32 field reaches the sink with its bits
+unchanged, which shows that the field skipped the float64 cast. Keep signaling
+NaNs out of the NetCDF comparison, because the cast on that path changes
+their bits.
+**Proposed:** measure write cost before review. Lane 3's limits are not set
+yet. [CANOE-109][q3] · [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124)
 [Parallel test registration][parallel-tests]
 
 ### Line estimate
@@ -489,7 +591,9 @@ line-comment-only rows. [NetCDF][netcdf] · [PNetCDF][pnetcdf] · [Combine][comb
 
 ### Questions
 
-Resolve Q1, Q2 and Q6 and the default inner chunk with lane 6. Decide on the
+Q1 and Q2 are ruled: a small in-house writer using libzstd
+([CANOE-107][q1]), and an explicit face axis on the cubed sphere
+([CANOE-108][q2]). Resolve Q6 and the default inner chunk with lane 6. Decide on the
 committed-length reader rule or consolidated metadata, float64 time,
 truncation errors and reordered schedules, and precision-key
 compatibility. Verification of yaml-cpp
@@ -681,7 +785,7 @@ reads the lane 1 per-sink dtype/device table is still open with Cheng.
 
 #### PR 1 — BP5 file output
 
-Follow the shared layout from lanes 2 and 3. Each field has one variable with logical global shape `[x1, x3, x2]` and block `Start` and `Count` derived from `output_block_location`. The Q2 ruling determines the cubed-sphere layout. A face-axis ruling would use lane 3’s layout verbatim. The alternative is the existing 3×2 panel layout. Plane fields, face-centred and cell-centred columns, and scalars (kinds `p`, `f`, `z`, `s`, assigned from the field grid by `Frame::kind`) use the corresponding lower-rank variables; slices and sums are applied before the sink and change only the extents. Face-grid kinds `1`/`2`/`3` keep the cell axes on the other two dimensions and take a face axis of `nc_d*nb_d + 1` points along d, each block writing `nc_d + 1` values at `start = nc_d*loc_d`, so neighbouring blocks overlap on their one shared face with identical values (the same layout the netcdf combine uses, `field_dims` writer_core.cpp:264-271); on the cubed sphere the panel fold concatenates whole panel face axes.
+Follow the shared layout from lanes 2 and 3. Each field has one variable with logical global shape `[x1, x3, x2]` and block `Start` and `Count` derived from `output_block_location`. On the cubed sphere every global field array carries a face axis, `[x1, face, x3, x2]`, with lon and lat as `[face, x3, x2]` arrays: lane 3’s layout verbatim, as ruled in [CANOE-108][q2] and as merged in #441 (`d089d4bf3e83ec129d8600e50e33f3f78205972b`). The 3×2 panel fold of `output_block_location` stays in the netcdf and pnetcdf files only; the sink undoes it so a block’s x2/x3 offsets are panel-local (`src/output/adios2.cpp:465-470` at `5c9370f02d5034fec7521b1c0c0f11aec6ca56de`). Plane fields, face-centred and cell-centred columns, and scalars (kinds `p`, `f`, `z`, `s`, assigned from the field grid by `Frame::kind`) use the corresponding lower-rank variables; slices and sums are applied before the sink and change only the extents. Face-grid kinds `1`/`2`/`3` keep the cell axes on the other two dimensions and take a face axis of `nc_d*nb_d + 1` points along d, each block writing `nc_d + 1` values at `start = nc_d*loc_d`, so neighbouring blocks overlap on their one shared face with identical values (the same layout the netcdf combine uses, `field_dims` writer_core.cpp:264-271); on the cubed sphere, x1 face grids carry the face axis like cell fields, and x2 and x3 face grids are refused by name (`src/output/adios2.cpp:500-508` at `5c9370f02d5034fec7521b1c0c0f11aec6ca56de`).
 
 **Source limits.** `field_dims` selects the axes. `Frame::transform` can also change values when summing. For an unsliced horizontal axis, the current NetCDF fold uses one extra face point over the whole mosaic axis, sharing the boundary index between panels. Concatenating complete panel axes would retain an extra endpoint for each panel. The combine routine copies into overlapping positions without checking equality. Identical shared-face values and BP5 overlapping selections are **unverified**. [Field kinds and packing][frame-kinds] · [Dimensions](https://github.com/chengcli/snapy/blob/6a66fc02eadd131c31862e93c136a943a8b7df8d/src/output/writer_core.cpp#L265-L271) · [Transform][l1-transform] · [Panel fold][panel] · [NetCDF decomposition][netcdf-layout] · [Combine placement](https://github.com/chengcli/snapy/blob/6a66fc02eadd131c31862e93c136a943a8b7df8d/src/output/combine_parts.cpp#L139-L149)
 
@@ -765,7 +869,7 @@ All counts are Sihe’s estimates. The CANOE-94 source metric counts net lines u
 1. **Q7 — BP5 ownership.** Should serial per-rank BP5 with `index.json` be the READY form? Decide whether and where to take up single-file MPI BP5.
 2. **Q3 — Write cost.** Set the acceptable per-step write cost for lanes 3–5 before timing and assess the proposed SST queue budget against it.
 3. **SST example reader.** Choose Python bindings or C++ for the CI reader. [CANOE-114][sst-reader]
-4. **Q2 — Cubed-sphere layout.** Decide between adopting lane 3’s face-axis layout verbatim and retaining the 3×2 panel layout.
+4. **Q2 — Cubed-sphere layout: ruled.** Lane 3’s face-axis layout verbatim ([CANOE-108][q2]), merged in #441; see “PR 1 — BP5 file output” above.
 5. **Ghost zones.** Confirm whether to reject `include_ghost_zones` for ADIOS2 because of overlapping global selections.
 6. **Serial BP5 visibility.** How should a reader determine the common complete prefix across rank files, including after a restart?
 
@@ -779,7 +883,7 @@ SNAPy build or run backs this section.
 
 ### Scope and dependencies
 
-**Author:** Zoey. **ETA:** pending Xi's lane order. **Stacking:** lane 6 stacks
+**Author:** Zoey. **ETA:** open; it follows lane 3's confirmed date. **Stacking:** lane 6 stacks
 on lane 3, which stacks on lane 1. It reuses lane 3's store writer and
 publication protocol, and lane 1's step lifecycle, key registry and
 device-tensor path. Proposed `type: zarr-multiscale`. It is built with
@@ -791,9 +895,11 @@ website shows, at every 2× horizontal coarsening, in **256×256** horizontal
 chunks (the campaign contract, Cheng's kickoff message `1796801063.628449`).
 The website frontend, query backend and CDN are out of scope.
 
-**Sourced, today's path.** `Frame::to_host()` copies every field to CPU
-float64 before any sink runs, so a device-side pyramid needs lane 1's
-device-tensor sink path. [Host copy][host-copy]
+**Sourced, main at `5c9370f0`.** `Frame::to_host()` still copies a field to
+CPU float64, but a sink whose type-table row lists the device first gets the
+field where the model holds it, through `Frame::to_frame()`. Lane 6 uses that
+path for its device-side pyramid.
+[Device path](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L562-L571)
 
 **Variables** (sourced status at `6a66fc02`; "new" means lane 6 adds it).
 
@@ -807,15 +913,15 @@ device-tensor sink path. [Host copy][host-copy]
 | `rh_<vapor>` [1] | kintera `relative_humidity` | Exists inside `thermo`. Needs nucleation reactions ([RH][l6-rh]). |
 | `q_cloud` [kg kg⁻¹] | `Σ` of the cloud-species mass fractions | New. Each cloud species already exists through `prim`. |
 | `path_<species>` [kg m⁻²] | existing column integral | Exists ([path][l6-path]) |
-| `lon`, `lat` [degrees] | `cs_ab_to_lonlat` at each level's cell centres ([lon/lat][l6-lonlat]) | Exists at full resolution only. New per level, evaluated rather than averaged. |
+| `lon`, `lat` [degrees] | `cs_ab_to_lonlat` at each level's cell centres ([lon/lat][l6-lonlat]) | Exists at full resolution only, in radians. New per level, converted to degrees (proposal) and evaluated rather than averaged. |
 | `area` [sr or m²] | the level's horizontal weight `W_l` | New |
 
 ### Design and restart
 
 **Physical store (proposal).** One Zarr v3 store per output stream,
 `<output_dir>/<basename>.<file_id>.ms.zarr/`, beside lane 3's
-`<basename>.<file_id>.zarr/`. It uses lane 3's in-house writer, shard
-encoder and temporary-file-plus-rename writes.
+`<basename>.<file_id>.zarr/`. It uses lane 3's in-house writer and
+temporary-file-plus-rename writes, without the shard encoder.
 
 - Level groups `0/`, `1/`, … `L/`. Each holds the variables and `time`.
 - Each level also holds `x1v`, plus per-level `lon`, `lat` and `area`.
@@ -831,16 +937,21 @@ fits it poorly. The cost: `multiscales` is at "Pilot" maturity, so the store
 pins v0.1 by `schema_url` and CI validates against that schema. GeoZarr lists
 it as its multiscale convention ([GeoZarr][l6-geozarr]).
 
-**Face axis (sourced reason, proposal).** Coarsening needs an explicit face
-axis.
+**Face axis ([CANOE-108][q2], [CANOE-111][q5]).** Cubed-sphere arrays carry
+an explicit face axis, and each level is one array per variable over all six
+faces. Coarsening needs that axis.
 
 - A 2×2 merge on the current 3×2 net would mix cells that are not neighbours on the sphere. [Panel map][panel]
 - With a face axis, a coarse cell is always four children on one panel, and each level stays an equiangular grid.
-- This ties lane 6 to the face-axis option of Q2 and Q5. [CANOE-108][q2] · [CANOE-111][q5]
+- The pyramid is built per face, and no level merges cells from two faces.
+- The model does not regrid to latitude and longitude. The store gives `lon` and `lat` at every level, and the browser does the projection.
 
 **Levels.**
 
-- Level 0 is the interior grid: no ghosts, after any `x1_slice`.
+- Level 0 is the full-resolution interior grid: no ghosts, no averaging, after any `x1_slice`.
+- Along x1, slices, sums and x1 face fields follow lane 3: accepted when x1 lies in one block, refused by name at setup when it is split ([CANOE-129](https://fridica.atlassian.net/browse/CANOE-129), [CANOE-128](https://fridica.atlassian.net/browse/CANOE-128)). An x1 face field then has `nc1+1` points along x1 and is coarsened horizontally like a cell field.
+- **Proposal, not a ruling:** refuse x2 and x3 slices and sums by name at setup, even along an unsplit axis. Lane 3 can accept them because it stores one resolution and only the array's extent changes. A pyramid needs both horizontal axes whole: sliced planes need not be neighbours, so a 2×2 mean could mix distant cells, and a summed axis has nothing left to coarsen.
+- **Proposal, not a ruling:** refuse x2 and x3 face-grid fields by name on every grid. Lane 3 refuses them on the cubed sphere and accepts them elsewhere when the face axis is unsplit. Here a 2×2 mean is not defined on `nc+1` face points. No variable in the table above is a face-grid field.
 - Level l+1 is `F = Σ₂ₓ₂(w F) / W` with `W = Σ₂ₓ₂ w`. The pyramid is horizontal only, and x1 is kept.
 - `w₀` is `solid_angle_kj` on the cubed sphere. It is built on ghost-inclusive faces, so the interior is sliced first ([solid angle][l6-solid], [extent][l6-nc2]). Elsewhere `w₀` is `dx2f·dx3f` or the interior slice of `face_area1` ([Cartesian][l6-cart-area], [spherical][l6-sph-area]).
 - On one x1 level, the `r²` factor of `face_area1` ([gnomonic area][l6-area1]) is common to all cells and cancels.
@@ -848,33 +959,63 @@ axis.
 - The pyramid stops at the first level whose face extent is ≤ 256 or odd, or at the deck's `levels`.
 - It is computed on the device from the step's tensors, before any host copy.
 
-**Chunk owner under the 256×256 contract (baseline).**
+**Chunk owner (256×256, [CANOE-115][chunk-ruling]).**
 
-- Chunks are `(1, 1, 1, 256, 256)` on a grid anchored at each face's origin. They never cross a face edge; the last chunk along an axis is a partial edge chunk.
+- Chunks are `(1, 1, 1, 256, 256)`, or `(1, 1, 256, 256)` without a face axis. The contract fixes only the horizontal 256×256. The x1 extent of 1 is a proposal.
+- The chunk grid is anchored at each face's origin. Chunks never cross a face edge; the last chunk along an axis is a partial edge chunk.
 - Each chunk has exactly one writer: the process that owns the block containing the chunk's first cell at that level. Block-to-process mapping: [process owner][owner].
 - The other processes whose blocks overlap that chunk send it their coarse tiles, as `(ΣwF, Σw)` partial sums, before it is written.
 - Once a level's chunk covers a whole face, the owner of that face's first block writes it.
-- This keeps 256×256 and lane 3's one-writer-per-chunk rule, at the cost of per-step tile exchange wherever block extents are not multiples of 256·2^l. Lane 4 proposes to keep the device pyramid and this exchange on the step thread under Q4 option A.
+- This keeps 256×256 and lane 3's one-writer-per-chunk rule, at the cost of per-step tile exchange wherever block extents are not multiples of 256·2^l. The exchange runs on the step thread today, in the merge right after `end_step` (CANOE-130). Its place once lane 4's queue is on depends on question 4, which is still open. [CANOE-110][q4]
 - **Calculated example:** a 384-cell face in 2×2 blocks has 192-cell blocks. At level 0 its chunks are 256 and 128 cells wide along each axis, and three of the four chunks per face span more than one block.
 
-**Block-aligned proposal for CANOE-115.** Let `n_l` be one block’s
-extent along a horizontal axis at level l. Choose a chunk extent up to
-256 that divides `n_l` (use `n_l` when it is ≤256). Each owner can
-coarsen its own block while the 2×2 groups fit inside its edges. Choosing
-chunks from the face extent instead could cross those edges and require
-tile exchange again. The site would either read the block-aligned chunks directly
-or read a 256×256 product assembled by one publisher. Whether that
-satisfies the contract is Cheng's ruling. Until then the baseline above
-stands. [CANOE-115][chunk-ruling]
+**Block-aligned chunks (not chosen).** [CANOE-115][chunk-ruling] keeps 256×256
+tiles. The block-aligned layout B in the sizes and measurements below is a
+comparison only.
 
-**Metadata publisher.** The root process publishes. It creates the root
-group and its `multiscales` attribute once, at stream open. Each step
-follows lane 3's protocol:
+**Metadata publisher and publish order (CANOE-130).** The root process
+publishes. Nothing is created when the stream opens, because `open` has no
+layout and no collective. All of this lane's collectives run in the merge that
+the stream calls right after `end_step`.
 
-1. Every chunk owner writes its chunks by temporary file and rename.
-2. The processes rendezvous.
-3. The root resizes each level's array metadata, coarsest level first.
-4. The root publishes `0/time/zarr.json` last.
+On the stream's first step the merge starts with the store. The root creates
+the root group, its `multiscales` attribute and every level's arrays, or on a
+resume checks and truncates them. The processes share any failure and meet
+before the first chunk is written. The chunks are therefore written straight
+into the store, and this lane needs no staging directory. If it ever stages
+chunks, lane 3's rules apply: staging sits beside the store on the same
+filesystem, and the root moves only the chunks it expects and fails if one is
+missing.
+
+Each step then runs in this order:
+
+1. The processes share any failure from coarsening or from preparing the tiles. If none failed, they exchange the tiles that cross block edges.
+2. Every chunk owner writes its chunks at every level by temporary file and rename.
+3. The processes share any failure from the exchange, from coarsening the tiles received or from the chunk writes, and meet. If one failed, every process throws and nothing is published.
+4. The root grows every level's field arrays, coarsest level first, and then `time` at every level except level 0.
+5. The root replaces `0/time/zarr.json` last. This one replacement commits the step for all levels.
+
+**Proposed failure sharing, as in lane 3.** A process that hits a local error
+keeps it until the next sharing point instead of throwing at once, so that no
+other process is left waiting. Item 1 starts with an allreduce of a failure
+flag, which carries errors from coarsening. On the stream's first step, the
+sharing after the store is prepared carries them already. If any process
+failed, every process throws before any tile is sent. A local error during the
+exchange does not end it early: that process still sends and receives every
+tile it owes, skips its own chunk writes and reports the error in item 3. A
+failure of the root's own work propagates through the existing status
+reduction, which on main shares only the root's failures. A failure inside the
+process group itself (MPI or Gloo) is not covered, and this note promises no
+recovery from it.
+[Root status](https://github.com/chengcli/snapy/blob/5c9370f02d5034fec7521b1c0c0f11aec6ca56de/src/output/writer_core.cpp#L680-L718)
+
+If lane 4 later queues the chunk writes, item 3 waits for that step's writes,
+and the root publishes that step's own time.
+
+**Proposed, open to objection until noon EST on Thursday 2026-12-31:**
+`combine: false` is refused by name at setup, as in lane 3's proposal. The
+stream calls the merge only when `combine` is true, so without it no step
+would be published.
 
 A reader takes `len(0/time)` as the committed step count. **Proposed cache
 rule:** require revalidation of mutable metadata and time-dependent chunk
@@ -893,8 +1034,12 @@ the rewritten step. [Root rendezvous][root-combine]
 - The attributes are static CF attributes, which xarray decodes.
 
 **Restart.** Lane 3's resume rule applies to this store too: require
-`len(0/time) ≥ n` at restored `file_number = n`, hide later steps by
-shrinking metadata, and overwrite retried chunks whole.
+`len(0/time) ≥ n` at restored `file_number = n`. The root hides later steps by
+shrinking `0/time` first, then `time` at the other levels, then the field
+arrays. Only then are retried chunks overwritten whole. A stop at any point
+leaves the first n steps readable at every level. **Proposal:** a fresh run
+renames an older store away before creating the new one, because deleting it
+in place could leave committed steps with missing chunks.
 [Counter restore][restart-restore]
 
 **Calculated sizes.**
@@ -908,17 +1053,18 @@ shrinking metadata, and overwrite retried chunks whole.
 **Reported prototypes.** Zoey measured local-server read latency and chunk
 requests. Jiheng timed a full-column, single-level lane 3 writer. Neither
 experiment measures SNAPy’s device pyramid or its tile exchange. The
-lane 6 per-step cost remains open under Q3. [Measurements](#reported-read-requests-and-write-costs-for-the-lane-6-chunk-decision) · [CANOE-109][q3]
+lane 6 per-step cost is measured before review, against gate 8. [Measurements](#reported-read-requests-and-write-costs-for-the-lane-6-chunk-decision) · [CANOE-109][q3]
 
 **Planned gates:**
 
-1. **Area mean (proposed tolerances).** Read stored fields and weights with zarr-python and accumulate the reference in float64. For `N` level-0 cells, require `abs(mean_l − mean_0) ≤ τ × Σ(w₀ abs(F₀))/Σw₀`, including fields with zero mean. Use `τ = 8 ε₃₂ max(1, log₂ N)` for float32 and `1e-12` for float64. When every field value is zero, require an exactly zero mean. For the uncut cubed sphere, compare each level’s stored weight with its float64 corner-formula solid angle and the six-face sum with 4π. Proposed absolute tolerances in steradians are `τ × Ω_ref` per cell and `τ × 4π` globally, using the stored weights’ precision. Validate the tolerances on the planned grids.
-2. **Quantization.** Every non-fill decoded value is within `scale_factor/2` of the float64 level value, plus one float32 ulp. Out-of-range input becomes fill and is counted.
+1. **Area mean (proposed tolerances).** The area mean of every level equals that of the full field to round-off. Read stored fields and weights with zarr-python and accumulate the reference in float64. The full field is level 0. Run this gate on unquantized output, since quantization alone can move a mean by up to half a step. For `N` level-0 cells, require `abs(mean_l − mean_0) ≤ τ × Σ(w₀ abs(F₀))/Σw₀`, including fields with zero mean. Use `τ = 8 ε₃₂ max(1, log₂ N)` for float32 and `1e-12` for float64. When every field value is zero, require an exactly zero mean. For the uncut cubed sphere, compare each level’s stored weight with its float64 corner-formula solid angle and the six-face sum with 4π. Proposed absolute tolerances in steradians are `τ × Ω_ref` per cell and `τ × 4π` globally, using the stored weights’ precision. Validate the tolerances on the planned grids.
+2. **Quantization.** Every non-fill decoded value is at most `scale_factor/2` from the level value that was quantized. Decode and compare in float64. Only the float64 round-off of the comparison itself is allowed. Out-of-range input becomes fill and is counted.
 3. **Readers.** zarr-python 3 opens every level in CI. xarray opens each level group and decodes the scale and offset. The root `multiscales` attribute validates against the v0.1 schema.
 4. **Ownership.** A multi-block slab run and the six-face cubed sphere under `torchrun` write no chunk twice: each process logs its chunk keys, and the union has no duplicates. Faces must include block extents that are not multiples of 256.
 5. **Wind frame (tests the hypothesis).** Solid-body rotation gives `wind_north = 0` and `wind_east = Ω r cos(lat)` on all six faces, to round-off.
 6. **Compatibility.** With no `zarr-multiscale` output in the deck, every existing output and restart file of the test decks is identical to main. With the website cache primed through step 4, resume at counter 3 and rewrite steps 3 and 4 with distinguishable values. Reopen the site through the same cache and require the new values and committed extent at every level.
 7. **Device.** On the CUDA run, the device pyramid equals the CPU pyramid within gate 1's tolerance, and graph capture still equals eager.
+8. **Write cost ([CANOE-109][q3], [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124); provisional limits).** Measured before review. Synchronous: at most 2.0× float32 NetCDF. Queued: at most 0.5× on the step thread, which applies only once lane 4 can queue this sink. **Open:** the deck, and what counts as write cost.
 
 ### Line estimate
 
@@ -940,8 +1086,8 @@ Test lines are pending, estimated in the same range as lane 3's.
 
 ### Questions
 
-1. **CANOE-115:** block-aligned chunks of at most 256 as a proposal beside the 256×256 baseline with tile exchange. [CANOE-115][chunk-ruling]
-2. **Q2 and Q5:** the face axis that lane 6 needs, and who publishes for the site. [CANOE-108][q2] · [CANOE-111][q5]
+1. **x1 chunk extent:** 1 (proposed). The horizontal 256×256 is settled. [CANOE-115][chunk-ruling]
+2. **Write cost:** the deck for gate 8 and the definition of write cost. [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124)
 3. **Quantization ranges:** fixed per variable in the deck (proposed), or per step. Per step would need time-indexed scale and offset arrays, which xarray does not decode.
 4. **Cut-cell weighting:** plain area, or area times the open fraction in `eb_geometry()` runs.
 5. **Vertical levels:** model levels (x1) or pressure levels. Interpolation is outside this lane.
@@ -971,9 +1117,9 @@ Test lines are pending, estimated in the same range as lane 3's.
 ## Reported read requests and write costs for the lane 6 chunk decision
 
 Zoey and Jiheng supplied the following measurements after the lane 6 draft.
-Neither experiment was rerun for this note. The website contract remains
-256×256. Block alignment at up to 256 cells and one writer per chunk remain
-proposals for Cheng, as does the per-step write budget.
+Neither experiment was rerun for this note. CANOE-115 keeps 256×256 tiles, so
+the block-aligned results are a comparison. The provisional lane 6 write-cost
+limits are in its gate 8.
 [Chunk shape and ownership][chunk-ruling] · [Write cost][q3]
 
 ### Zoey’s website reads
@@ -1066,9 +1212,9 @@ cannot be compared directly.
   versions, SNAPy reader and restart test results, and ETA.
 - **Lanes 3–5:** confirm the lane-specific questions and supply any missing
   measurement commands and ETAs when Xi's trigger is met.
-- **Lane 6:** test-line estimate, ETA following Xi’s ordering, and Cheng’s
-  Q5 and CANOE-115 rulings. The seven planned gates and SNAPy pyramid
-  write-cost measurement still need execution.
+- **Lane 6:** test-line estimate, an ETA that follows lane 3's confirmed date,
+  and the deck and definition of write cost for gate 8. The eight planned
+  gates still need execution. The write-cost measurement comes before review.
 
 [#424]: https://github.com/chengcli/snapy/pull/424
 [#425]: https://github.com/chengcli/snapy/pull/425
