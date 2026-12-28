@@ -421,9 +421,9 @@ are `zstd` (the library default level), `zstd:<level>`, and `none`.
 Decide whether to alias `double_precision` to `precision: float64`. **Proposed:**
 publish in the combine call right after `end_step`, and refuse
 `combine: false` by name at setup. Also refuse by name a deck that lists a
-restart output before a `zarr` output. In that order the restart file counts
-the step before the store publishes it, so a crash in between leaves the
-store one step behind.
+restart output before a `zarr` output or a lane 6 multiscale output. In that
+order the restart file counts the step before the store publishes it, so a
+crash in between leaves the store one step behind.
 
 Each block writes its shards by temporary file and rename. After the final
 block of each process checks in, the ranks rendezvous and the root writes
@@ -447,23 +447,32 @@ is restored by position. [Restart dump][restart-dump] ·
 **Proposed failure sharing.** The sink catches a write error on any rank and
 keeps it until the combine call, which starts with an allreduce of a failure
 flag. If any rank failed, every rank throws and the root publishes nothing
-for that step.
+for that step. Publishing a step waits for that step's own writes on every
+rank and uses that step's own time, also when lane 4's queue is on.
 
-**Proposed first step.** Fresh runs and restarts take the same path. On a
-stream's first step in a run, each rank writes its shards to a staging
-directory beside the store, on the same filesystem. In the combine call the
-root then:
+**Proposed first step.** On a stream's first step in a run, each rank writes
+its shards to a staging directory beside the store, on the same filesystem.
+In the combine call the root then:
 
-1. creates the store with time length zero, or on a restart checks the names,
-   shapes, shards, dtypes and codecs against the deck and truncates the store,
-   shrinking `time` first;
+1. prepares the store. A fresh run renames any old store to an unused sibling
+   name on the same filesystem, creates the new store with time length zero,
+   then removes the renamed copy. It never deletes a store in place. A
+   restart checks the names, shapes, shards, dtypes and codecs against the
+   deck, then shrinks `time` first and the field arrays second;
 2. moves in exactly the shards it expects, and fails if one is missing;
 3. publishes the step, growing the field arrays first and `time` last.
 
-A failed check leaves the old store untouched. Later steps write straight
-into the store. All-fill shards are always written, so that an old hidden
-shard cannot reappear when `time` grows. A store shorter than the restart
-file expects remains an error. None of this is built or tested in SNAPy.
+Steps 2 and 3 are the same for fresh runs and restarts. Create or truncate,
+move, and publish are separate helpers that accept several levels, so that
+lane 6 can reuse them. Lane 3 passes one level.
+
+A failed restart check leaves the old store untouched. A crash during a fresh
+run's step 1 can leave the renamed copy behind, and before the new store
+exists that copy is the only one. Later steps write straight into the store.
+Every shard is written with all its inner chunks, even where all values equal
+the fill value, so that an old hidden shard cannot reappear when `time` grows.
+A store shorter than the restart file expects remains an error. None of this
+is built or tested in SNAPy.
 
 ### Evidence and gates
 
@@ -491,7 +500,14 @@ for the six-panel runs. The proposed CI row enables `ZARR` and adds xarray and
 pinned versions of zarr-python, numcodecs and libzstd. Only that row pins
 them and requires byte identity with zarr-python. Elsewhere the test compares
 the bytes outside the zstd payloads and the decoded frames.
-[CANOE-127](https://fridica.atlassian.net/browse/CANOE-127) Measure write cost against Q3 after its budget is set.
+[CANOE-127](https://fridica.atlassian.net/browse/CANOE-127) **Proposed:** the
+zarr-python reference store is written with `write_empty_chunks=True`, because
+its default omits all-fill chunks and shards. **Proposed cast test:** a
+signaling NaN in an unsummed float32 field reaches the sink with its bits
+unchanged, which shows that the field skipped the float64 cast. Keep signaling
+NaNs out of the NetCDF comparison, because the cast on that path changes
+their bits.
+Measure write cost against Q3 after its budget is set.
 [Parallel test registration][parallel-tests]
 
 ### Line estimate
