@@ -141,7 +141,7 @@ R 43 scores K1 with the key on, in closed columns, and R 45 scores K2 on the key
 | Q8 | `consistent-temperature-umin` in R 32 | the default, 0.01 m/s | R 11 keeps the default of 0.01 m/s for the explicit path; the C1 test uses it | `deck_for()` |
 | Q9 | What follows a rejected step | as the deck's own loop: retry with snapy's smaller step, or stop with a fixed step. A run that ends before 20 accepted steps does not pass C5; it is reported with the step and the reason. | R 29 says "after 20 steps"; read here as 20 accepted steps | `march()` |
 
-**Q7 in detail**, at `f3ced0af4fbdfe593174af89bb7ae1f2b8123c47`: `src/recon/reconstruct.cpp:265` calls the closure only with more than five variables, and `:336-337` returns when there is no second species, which also covers the path with gravity (`well_balanced_x1.cpp:243`). The straka decks and the small dry deck have five.
+**Q7 in detail**, at `f3ced0af4fbdfe593174af89bb7ae1f2b8123c47`: `src/recon/reconstruct.cpp:265` calls the closure only with more than five variables, and `:336-337` returns when there is no second species, which also covers the path with gravity (`well_balanced_x1.cpp:243`). The straka decks and the small dry deck have five. The key-on-against-base rows on the one-gas decks (R 33) also stay, because they exercise the solve itself.
 
 ## Unscored trials
 
