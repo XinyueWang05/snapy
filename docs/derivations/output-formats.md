@@ -62,8 +62,9 @@ Linfeng confirmed the split in `1796803629.233249`.
   or a library. Lane 3's fallback is zarrs through its C FFI. [CANOE-107][q1]
 - **Q2, cubed-sphere layout.** Ruled: an explicit face axis,
   `[time, x1, face, x3, x2]`. [CANOE-108][q2]
-- **Q3, write cost.** Cost is measured before review. Lane 6's provisional
-  limits are in its gate 8. The limits for lanes 3–5 belong in their sections.
+- **Q3, write cost.** Cost is measured before review. **Still open, for
+  Cheng:** the write limits for lanes 3–5. Those lanes may propose numbers.
+  Lane 6's provisional limits, in its gate 8, do not apply to them.
   [CANOE-109][q3] · [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124)
 - **Q4, async collectives.** Keep collectives on the step thread as lane 4
   proposes, or allow a separate worker communicator with a defined failure
@@ -74,7 +75,9 @@ Linfeng confirmed the split in `1796803629.233249`.
   [CANOE-111][q5]
 - **Lane 6 chunk shape and ownership.** Ruled: 256×256 horizontal tiles.
   Lane 6 gives the chunk owner, the tile exchange and the publish order. Its
-  x1 extent of 1 is a proposal. [CANOE-115][chunk-ruling]
+  x1 extent of 1 is a proposal. **Still open:** who writes the coordinate and
+  reduced-field chunks. Lane 6 names a writer only for `time`, the root. Lane 3
+  names the blocks for its own store. [CANOE-115][chunk-ruling]
 - **Q6, packaging.** Decide whether release wheels enable native Zarr and
   ADIOS2, including whether libzstd ships with Zarr. Confirm CI coverage
   for those configurations. [CANOE-112][q6]
