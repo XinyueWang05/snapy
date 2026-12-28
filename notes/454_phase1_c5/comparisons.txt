@@ -1,0 +1,257 @@
+straka, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off | python compare_c5.py OUT/straka-base-off-closure_off-filter_off OUT/straka-prototype-off-closure_off-filter_off
+
+straka, filter off: R 32, closure on, key off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 32, closure on, key off | python compare_c5.py OUT/straka-base-off-closure_on-filter_off OUT/straka-prototype-off-closure_on-filter_off
+
+straka, filter off: R 32, closure on, key off, against the base with it off: reported only
+  EQUAL: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 32, REPORTED ONLY: the same against the base with the closure off | python compare_c5.py OUT/straka-base-off-closure_off-filter_off OUT/straka-prototype-off-closure_on-filter_off
+
+straka_single, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off | python compare_c5.py OUT/straka_single-base-off-closure_off-filter_off OUT/straka_single-prototype-off-closure_off-filter_off
+
+straka_single, filter off: R 32, closure on, key off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 32, closure on, key off | python compare_c5.py OUT/straka_single-base-off-closure_on-filter_off OUT/straka_single-prototype-off-closure_on-filter_off
+
+straka_single, filter off: R 32, closure on, key off, against the base with it off: reported only
+  EQUAL: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 32, REPORTED ONLY: the same against the base with the closure off | python compare_c5.py OUT/straka_single-base-off-closure_off-filter_off OUT/straka_single-prototype-off-closure_on-filter_off
+
+c1_uniform, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off | python compare_c5.py OUT/c1_uniform-base-off-closure_off-filter_off OUT/c1_uniform-prototype-off-closure_off-filter_off
+
+c1_uniform, filter off: R 32, closure on, key off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 32, closure on, key off | python compare_c5.py OUT/c1_uniform-base-off-closure_on-filter_off OUT/c1_uniform-prototype-off-closure_on-filter_off
+
+c1_uniform, filter off: R 32, closure on, key off, against the base with it off: reported only
+  EQUAL: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 32, REPORTED ONLY: the same against the base with the closure off | python compare_c5.py OUT/c1_uniform-base-off-closure_off-filter_off OUT/c1_uniform-prototype-off-closure_on-filter_off
+
+straka_key, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off | python compare_c5.py OUT/straka_key-base-off-closure_off-filter_off OUT/straka_key-prototype-off-closure_off-filter_off
+
+straka_key, filter on: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off, filter on | python compare_c5.py OUT/straka_key-base-off-closure_off-filter_on OUT/straka_key-prototype-off-closure_off-filter_on
+
+straka_key, filter off: R 31, key on, rule D, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule D: closure off against on | python compare_c5.py OUT/straka_key-prototype-D-closure_off-filter_off OUT/straka_key-prototype-D-closure_on-filter_off
+
+straka_key, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections DIFFERENT; start equal
+  first difference, run-block0.npz: attempt 1, stage 1: 13260 of 40960 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 9.273e-02
+  first difference, run-block1.npz: attempt 1, stage 1: 8193 of 40960 values of hydro_u, first at [variable, k, j, i] [1, 0, 0, 0], largest |difference| 2.910e-11
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule D, against the base | python compare_c5.py OUT/straka_key-base-off-closure_off-filter_off OUT/straka_key-prototype-D-closure_on-filter_off
+
+straka_key, filter off: R 31, key on, rule P, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule P: closure off against on | python compare_c5.py OUT/straka_key-prototype-P-closure_off-filter_off OUT/straka_key-prototype-P-closure_on-filter_off
+
+straka_key, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections DIFFERENT; start equal
+  first difference, run-block0.npz: attempt 1, stage 1: 13234 of 40960 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 4.282e-02
+  first difference, run-block1.npz: attempt 1, stage 1: 8193 of 40960 values of hydro_u, first at [variable, k, j, i] [1, 0, 0, 0], largest |difference| 2.910e-11
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule P, against the base | python compare_c5.py OUT/straka_key-base-off-closure_off-filter_off OUT/straka_key-prototype-P-closure_on-filter_off
+
+straka_key, filter off: R 31, key on, rule B, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule B: closure off against on | python compare_c5.py OUT/straka_key-prototype-B-closure_off-filter_off OUT/straka_key-prototype-B-closure_on-filter_off
+
+straka_key, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections DIFFERENT; start equal
+  first difference, run-block0.npz: attempt 1, stage 1: 13234 of 40960 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 4.282e-02
+  first difference, run-block1.npz: attempt 1, stage 1: 8193 of 40960 values of hydro_u, first at [variable, k, j, i] [1, 0, 0, 0], largest |difference| 2.910e-11
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule B, against the base | python compare_c5.py OUT/straka_key-base-off-closure_off-filter_off OUT/straka_key-prototype-B-closure_on-filter_off
+
+straka_single_key, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off | python compare_c5.py OUT/straka_single_key-base-off-closure_off-filter_off OUT/straka_single_key-prototype-off-closure_off-filter_off
+
+straka_single_key, filter on: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off, filter on | python compare_c5.py OUT/straka_single_key-base-off-closure_off-filter_on OUT/straka_single_key-prototype-off-closure_off-filter_on
+
+straka_single_key, filter off: R 31, key on, rule D, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule D: closure off against on | python compare_c5.py OUT/straka_single_key-prototype-D-closure_off-filter_off OUT/straka_single_key-prototype-D-closure_on-filter_off
+
+straka_single_key, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections DIFFERENT; start equal
+  first difference, run.npz: attempt 1, stage 1: 21453 of 81920 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 9.273e-02
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule D, against the base | python compare_c5.py OUT/straka_single_key-base-off-closure_off-filter_off OUT/straka_single_key-prototype-D-closure_on-filter_off
+
+straka_single_key, filter off: R 31, key on, rule P, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule P: closure off against on | python compare_c5.py OUT/straka_single_key-prototype-P-closure_off-filter_off OUT/straka_single_key-prototype-P-closure_on-filter_off
+
+straka_single_key, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections DIFFERENT; start equal
+  first difference, run.npz: attempt 1, stage 1: 21427 of 81920 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 4.282e-02
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule P, against the base | python compare_c5.py OUT/straka_single_key-base-off-closure_off-filter_off OUT/straka_single_key-prototype-P-closure_on-filter_off
+
+straka_single_key, filter off: R 31, key on, rule B, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule B: closure off against on | python compare_c5.py OUT/straka_single_key-prototype-B-closure_off-filter_off OUT/straka_single_key-prototype-B-closure_on-filter_off
+
+straka_single_key, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections DIFFERENT; start equal
+  first difference, run.npz: attempt 1, stage 1: 21427 of 81920 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 4.282e-02
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule B, against the base | python compare_c5.py OUT/straka_single_key-base-off-closure_off-filter_off OUT/straka_single_key-prototype-B-closure_on-filter_off
+
+counterflow_uniform, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off | python compare_c5.py OUT/counterflow_uniform-base-off-closure_off-filter_off OUT/counterflow_uniform-prototype-off-closure_off-filter_off
+
+counterflow_uniform, filter off: R 31, key on, rule D, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule D: closure off against on | python compare_c5.py OUT/counterflow_uniform-prototype-D-closure_off-filter_off OUT/counterflow_uniform-prototype-D-closure_on-filter_off
+
+counterflow_uniform, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections equal; start equal
+  first difference, run.npz: attempt 1, stage 1: 2668 of 2688 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 2.678e-09
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule D, against the base | python compare_c5.py OUT/counterflow_uniform-base-off-closure_off-filter_off OUT/counterflow_uniform-prototype-D-closure_on-filter_off
+
+counterflow_uniform, filter off: R 31, key on, rule P, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule P: closure off against on | python compare_c5.py OUT/counterflow_uniform-prototype-P-closure_off-filter_off OUT/counterflow_uniform-prototype-P-closure_on-filter_off
+
+counterflow_uniform, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections equal; start equal
+  first difference, run.npz: attempt 1, stage 1: 2668 of 2688 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 2.678e-09
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule P, against the base | python compare_c5.py OUT/counterflow_uniform-base-off-closure_off-filter_off OUT/counterflow_uniform-prototype-P-closure_on-filter_off
+
+counterflow_uniform, filter off: R 31, key on, rule B, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule B: closure off against on | python compare_c5.py OUT/counterflow_uniform-prototype-B-closure_off-filter_off OUT/counterflow_uniform-prototype-B-closure_on-filter_off
+
+counterflow_uniform, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections equal; start equal
+  first difference, run.npz: attempt 1, stage 1: 2664 of 2688 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 2.678e-09
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule B, against the base | python compare_c5.py OUT/counterflow_uniform-base-off-closure_off-filter_off OUT/counterflow_uniform-prototype-B-closure_on-filter_off
+
+jupiter_crm_dry_small, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off | python compare_c5.py OUT/jupiter_crm_dry_small-base-off-closure_off-filter_off OUT/jupiter_crm_dry_small-prototype-off-closure_off-filter_off
+
+jupiter_crm_dry_small, filter on: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off, filter on | python compare_c5.py OUT/jupiter_crm_dry_small-base-off-closure_off-filter_on OUT/jupiter_crm_dry_small-prototype-off-closure_off-filter_on
+
+jupiter_crm_dry_small, filter off: R 31, key on, rule D, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule D: closure off against on | python compare_c5.py OUT/jupiter_crm_dry_small-prototype-D-closure_off-filter_off OUT/jupiter_crm_dry_small-prototype-D-closure_on-filter_off
+
+jupiter_crm_dry_small, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections DIFFERENT; start equal
+  first difference, run.npz: attempt 1, stage 1: 5760 of 7200 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 3.842e+01
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule D, against the base | python compare_c5.py OUT/jupiter_crm_dry_small-base-off-closure_off-filter_off OUT/jupiter_crm_dry_small-prototype-D-closure_on-filter_off
+
+jupiter_crm_dry_small, filter off: R 31, key on, rule P, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule P: closure off against on | python compare_c5.py OUT/jupiter_crm_dry_small-prototype-P-closure_off-filter_off OUT/jupiter_crm_dry_small-prototype-P-closure_on-filter_off
+
+jupiter_crm_dry_small, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections DIFFERENT; start equal
+  first difference, run.npz: attempt 1, stage 1: 5760 of 7200 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 3.842e+01
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule P, against the base | python compare_c5.py OUT/jupiter_crm_dry_small-base-off-closure_off-filter_off OUT/jupiter_crm_dry_small-prototype-P-closure_on-filter_off
+
+jupiter_crm_dry_small, filter off: R 31, key on, rule B, closure off against on
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 31, key on, rule B: closure off against on | python compare_c5.py OUT/jupiter_crm_dry_small-prototype-B-closure_off-filter_off OUT/jupiter_crm_dry_small-prototype-B-closure_on-filter_off
+
+jupiter_crm_dry_small, filter off: R 33, key on against the base: reported only
+  DIFFERENT: hydro_u after 20 accepted steps (no bitwise requirement); steps and rejections DIFFERENT; start equal
+  first difference, run.npz: attempt 1, stage 1: 5760 of 7200 values of hydro_u, first at [variable, k, j, i] [0, 0, 0, 0], largest |difference| 3.842e+01
+  reported only, different
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 4 | R 33, REPORTED ONLY: key on, rule B, against the base | python compare_c5.py OUT/jupiter_crm_dry_small-base-off-closure_off-filter_off OUT/jupiter_crm_dry_small-prototype-B-closure_on-filter_off
+
+scheme9_rest, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off | python compare_c5.py OUT/scheme9_rest-base-off-closure_off-filter_off OUT/scheme9_rest-prototype-off-closure_off-filter_off
+
+scheme9_rest, filter on: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off, filter on | python compare_c5.py OUT/scheme9_rest-base-off-closure_off-filter_on OUT/scheme9_rest-prototype-off-closure_off-filter_on
+
+cubed_sphere, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off | python compare_c5.py OUT/cubed_sphere-base-off-closure_off-filter_off OUT/cubed_sphere-prototype-off-closure_off-filter_off
+
+cubed_sphere, filter on: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: none in accepted steps; a base run has no record and is exempt (R 49)
+# exit 0 | R 30, keys off, filter on | python compare_c5.py OUT/cubed_sphere-base-off-closure_off-filter_on OUT/cubed_sphere-prototype-off-closure_off-filter_on
+
+fp32_chemistry, filter off: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: MARKED, not a pass (R 49, 51): {'prototype, closure off': {'species_clamp': 316}}; a base run has no record and is exempt (R 49)
+# exit 3 | R 30, keys off | python compare_c5.py OUT/fp32_chemistry-base-off-closure_off-filter_off OUT/fp32_chemistry-prototype-off-closure_off-filter_off
+
+fp32_chemistry, filter on: R 30, keys off
+  EQUAL: hydro_u after 20 accepted steps; steps and rejections equal; start equal
+  floors: MARKED, not a pass (R 49, 51): {'prototype, closure off': {'species_clamp': 1152}}; a base run has no record and is exempt (R 49)
+# exit 3 | R 30, keys off, filter on | python compare_c5.py OUT/fp32_chemistry-base-off-closure_off-filter_on OUT/fp32_chemistry-prototype-off-closure_off-filter_on
+
