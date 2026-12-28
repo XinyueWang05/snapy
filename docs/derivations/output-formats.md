@@ -410,14 +410,20 @@ to refuse unsupported keys
 by name, including oversized shards, ghosts, other codecs, and the ADIOS2
 `engine` option. A slice or sum along an axis split over blocks is refused by
 name at setup, and accepted along an unsplit axis. [CANOE-129](https://fridica.atlassian.net/browse/CANOE-129)
+**Proposed:** the `zarr` type row lists float32 and float64. Only fields being
+summed are widened to float64, so that accepted sums match NetCDF, and the
+sink narrows once at the end. `precision: float64` data is never narrowed.
 A face-grid field is written when its face axis lies in one block, with nc+1
 points along that axis in the shard, and refused by name when the axis is
 split. Horizontal face-grid fields on the cubed sphere stay refused.
 [CANOE-128](https://fridica.atlassian.net/browse/CANOE-128) Proposed `compression` values
 are `zstd` (the library default level), `zstd:<level>`, and `none`.
-Decide whether to alias `double_precision` to `precision: float64`. Keep the
-sink's internal end-of-step publication independent of the user combine
-option.
+Decide whether to alias `double_precision` to `precision: float64`. **Proposed:**
+publish in the combine call right after `end_step`, and refuse
+`combine: false` by name at setup. Also refuse by name a deck that lists a
+restart output before a `zarr` output. In that order the restart file counts
+the step before the store publishes it, so a crash in between leaves the
+store one step behind.
 
 Each block writes its shards by temporary file and rename. After the final
 block of each process checks in, the ranks rendezvous and the root writes
@@ -437,6 +443,27 @@ the restart counter would raise an error naming the stream and counts.
 The time check cannot catch every reorder of outputs because the counter
 is restored by position. [Restart dump][restart-dump] ·
 [Counter restore][restart-restore]
+
+**Proposed failure sharing.** The sink catches a write error on any rank and
+keeps it until the combine call, which starts with an allreduce of a failure
+flag. If any rank failed, every rank throws and the root publishes nothing
+for that step.
+
+**Proposed first step.** Fresh runs and restarts take the same path. On a
+stream's first step in a run, each rank writes its shards to a staging
+directory beside the store, on the same filesystem. In the combine call the
+root then:
+
+1. creates the store with time length zero, or on a restart checks the names,
+   shapes, shards, dtypes and codecs against the deck and truncates the store,
+   shrinking `time` first;
+2. moves in exactly the shards it expects, and fails if one is missing;
+3. publishes the step, growing the field arrays first and `time` last.
+
+A failed check leaves the old store untouched. Later steps write straight
+into the store. All-fill shards are always written, so that an old hidden
+shard cannot reappear when `time` grows. A store shorter than the restart
+file expects remains an error. None of this is built or tested in SNAPy.
 
 ### Evidence and gates
 
