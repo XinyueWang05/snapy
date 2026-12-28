@@ -428,8 +428,9 @@ crash in between leaves the store one step behind.
 Each block writes its shards by temporary file and rename. After the final
 block of each process checks in, the ranks rendezvous and the root writes
 the time chunk, atomically replaces each array's metadata and publishes
-`time/zarr.json` last. Shared root failures propagate through the existing
-status reduction. A reader using `len(time)` as its committed length can
+`time/zarr.json` last. **Proposed:** a failure on any rank is shared before
+the root publishes, as proposed below. A failure of the root's own work
+propagates through the existing status reduction. A reader using `len(time)` as its committed length can
 slice arrays to that extent. A plain xarray open during successive renames
 can encounter inconsistent lengths. A single consolidated metadata update
 is an alternative pending a ruling and has v3 compatibility limits.
@@ -437,11 +438,15 @@ is an alternative pending a ruling and has v3 compatibility limits.
 
 A fresh run recreates the stream. After resume at restored `file_number=n`,
 the root requires a time array with at least `n` steps and
-`time[n-1] ≤` the resumed write time. It makes steps beyond `n` invisible
-by shrinking metadata and overwrites retry shards whole. A store behind
+`time[n-1] ≤` the resumed write time. **Proposed:** it truncates the store to
+`n` steps, shrinking `time` first, and only then replaces retried shards
+whole, the first step's through the staging step below. A store behind
 the restart counter would raise an error naming the stream and counts.
 The time check cannot catch every reorder of outputs because the counter
-is restored by position. [Restart dump][restart-dump] ·
+is restored by position. **Proposed:** adding a `zarr` output before the
+restart output in a resumed run stays an error when the counter it takes over
+is ahead of its store. The message names the position-based output counter as
+a possible cause. [Restart dump][restart-dump] ·
 [Counter restore][restart-restore]
 
 **Proposed failure sharing.** The sink catches a write error on any rank and
@@ -507,7 +512,8 @@ signaling NaN in an unsummed float32 field reaches the sink with its bits
 unchanged, which shows that the field skipped the float64 cast. Keep signaling
 NaNs out of the NetCDF comparison, because the cast on that path changes
 their bits.
-Measure write cost against Q3 after its budget is set.
+**Proposed:** measure write cost before review. Lane 3's limits are not set
+yet. [CANOE-109][q3] · [CANOE-124](https://fridica.atlassian.net/browse/CANOE-124)
 [Parallel test registration][parallel-tests]
 
 ### Line estimate
