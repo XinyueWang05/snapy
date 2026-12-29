@@ -241,8 +241,13 @@ def c1(runs, get):
             yield True, name_of(key), "-", run
             continue
         p = run.peak(slice(N // 2 - 16, N // 2 + 16))  # R 21: the 32 middle layers
-        out = "PASS" if p < 0.35 else "PARTIAL" if p <= 1.75 else "FAIL"
-        yield True, name_of(key), f"peak |T - 348 K| {p!r} K; gate {GATE} m/s, read back", run.blocked() or out  # A2, A3
+        out = run.blocked() or ("PASS" if p < 0.35 else "PARTIAL" if p <= 1.75 else "FAIL")  # A2
+        # R 21: scored with the closure on. A second run is only reported if its files show that the closure is off; any other
+        # one keeps deciding, so that a pass cannot hide it
+        decides = key[1] != "off"
+        if not decides:
+            out = "reported" + (", TEST ONLY" if run.test_only else "") + (f"; {run.blocked()}" if run.blocked() else "")
+        yield decides, name_of(key), f"peak |T - 348 K| {p!r} K; gate {GATE} m/s, read back", out  # A3
 
 
 def limit(case, run):

@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -154,6 +155,68 @@ def test_c1_partial_only_for_a_full_length_run(tmp_path, kw, out):
     code, outs, text = score(tmp_path, "C1")
     assert (code, outs) == (1, [out]) and "PARTIAL" not in text and "0.35-1.75" not in text
     assert text.splitlines()[-1] == "C1: NOT PASSED, 0 of 1 deciding rows pass"
+
+
+def test_c1_limits_at_the_edges(tmp_path):
+    """R 21: below 0.35 PASS, 0.35 to 1.75 PARTIAL, above 1.75 FAIL, at the edges and at the nearest numbers on either side.
+
+    Saved temperatures near 348 K are 5.7e-14 K apart, so no saved one gives a peak of exactly 0.35 K (348.35 - 348 is
+    0.35000000000002274). The comparison is therefore also tested directly, with a set peak in place of a run.
+    """
+    spec = importlib.util.spec_from_file_location("score", os.path.join(HERE, "score.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    key = ("off", "on", 0.65, 0.0, -40.0, 0.3125, None)
+    for edge, below, above in ((0.35, "PASS", "PARTIAL"), (1.75, "PARTIAL", "FAIL")):
+        for peak, want in ((np.nextafter(edge, 0), below), (edge, "PARTIAL"), (np.nextafter(edge, 9), above)):
+            run = SimpleNamespace(peak=lambda cells, p=float(peak): p, blocked=lambda: "")
+            assert [(row[0], row[3]) for row in module.c1({key: run}, lambda k: run)] == [(True, want)], peak
+        # from files: the nearest saved temperatures below, at and above 348 K + edge
+        top = 348.0 + edge
+        for saved in (np.nextafter(top, 0), top, np.nextafter(top, 999)):
+            peak = float(saved - 348.0)
+            want = "PASS" if peak < 0.35 else "PARTIAL" if peak <= 1.75 else "FAIL"
+            assert want == (below if saved < top else "PARTIAL" if saved == top else above)
+            root = tmp_path / repr(float(saved))
+            fake(root, "C1", temp=at(176, peak))
+            code, outs, text = score(root, "C1")
+            assert (code, outs) == (want != "PASS", [want]) and f"{peak!r} K;" in text
+
+
+OTHER = {"rule": "D"}  # another set-up with the closure on that the script can read; not a run of the rule (R 21: key off only)
+
+
+@pytest.mark.parametrize("value, out, code", [(0.0, "PASS", 0), (1.0, "PARTIAL", 1), (9.0, "FAIL", 1)])
+def test_c1_closure_off_run_is_only_reported(tmp_path, value, out, code):
+    """R 21: the closure-on run alone decides, whatever the closure-off run gives, also when that one is rejected or marked."""
+    for name, kw in (("full", {}), ("good", {"temp": None}), ("rejected", {"taken": 5}), ("marked", {"floor": [(3, 1, "w_pressure", 1e-3)]})):
+        fake(tmp_path / name, "C1", temp=at(176, value))
+        alone = score(tmp_path / name, "C1")
+        fake(tmp_path / name, "C1", closure="off", **{"temp": at(176, 3.508), **kw})
+        got = score(tmp_path / name, "C1")
+        assert got[:2] == alone[:2] == (code, [out]) and got[2].splitlines()[-1] == alone[2].splitlines()[-1], name
+        row = [q for q in got[2].splitlines() if q.startswith("no | main (key off)")]
+        assert len(row) == 1 and row[0].split(" | ")[-1] == {
+            "rejected": "reported; NO PASS, rejected at step 6, attempt 1", "marked": "reported; MARKED"}.get(name, "reported"), name
+
+
+def test_c1_second_run_cannot_make_a_pass(tmp_path):
+    """No scored run: no pass. A second run that has the closure on, or whose files do not show that it is off, keeps deciding."""
+    fake(tmp_path / "none", "C1", closure="off")
+    assert score(tmp_path / "none", "C1")[:2] == (2, ["MISSING"])
+    fake(tmp_path / "twice", "C1")
+    fake(tmp_path / "twice", "C1", name="again", temp=at(176, 9.0))
+    assert score(tmp_path / "twice", "C1")[:2] == (2, ["BAD INPUT: more than one run of this set-up"])
+    for value, outs in ((0.0, ["PASS", "FAIL"]), (9.0, ["FAIL", "PASS"])):
+        fake(tmp_path / str(value), "C1", temp=at(176, value))
+        fake(tmp_path / str(value), "C1", temp=at(176, 9.0 - value), **OTHER)
+        assert score(tmp_path / str(value), "C1")[:2] == (1, outs)
+    fake(tmp_path / "wind", "C1")
+    fake(tmp_path / "wind", "C1", wind=-4.0, temp=at(176, 9.0))
+    assert score(tmp_path / "wind", "C1")[:2] == (2, ["PASS", "BAD INPUT: not a set-up of the rule"])
+    fake(tmp_path / "label", "C1")  # recorded as closure off, but the deck that was used has it on
+    fake(tmp_path / "label", "C1", temp=at(176, 9.0), name="off", edit=lambda a, meta, deck: meta["settings"].update(closure="off"))
+    assert score(tmp_path / "label", "C1")[:2] == (2, ["PASS", "BAD INPUT: the deck has another closure setting"])
 
 
 @pytest.mark.parametrize("gate", [0.0, 0.02, None])
