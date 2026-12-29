@@ -22,6 +22,11 @@ FLOORS = ("nan density temperature species species_roundoff w_density w_pressure
           "face_density face_pressure face_species species_clamp").split()
 
 
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def fake(root, case, name="", rule=None, closure="on", lower=None, g=None, wind=None, dt=None, seed=None, taken=None,
          temp=None, speed=None, floor=(), change=None, edit=None):
     """Writes a run with invented values. temp(t, z) - 348 and speed(step) are functions; floor: (row, state, floor, size)."""
@@ -70,8 +75,14 @@ def fake(root, case, name="", rule=None, closure="on", lower=None, g=None, wind=
     meta = dict(settings=settings, steps_asked=asked, ended="all steps taken" if taken == asked else f"rejected at step {n}, attempt 1",
                 label="TEST ONLY" if rule != "off" and closure == "off" else "",
                 package=dict(snapy=f"9.9.9.dev1+g{SHA[:7]}", libraries_sha256={"lib/x.so": "made up"}))
+    # the hashes the drivers save: of the file the deck is taken from and of the driver
+    notes, contacts = os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "454_phase1_contacts")
+    meta["deck_sha256"] = sha256(os.path.join(os.path.dirname(notes), "tests", "test_consistent_temperature.py") if case == "C1"
+                                 else os.path.join(contacts, "decks", case.lower() + ".yaml"))
+    meta["driver_sha256"] = sha256(os.path.join(HERE, "run_c1.py") if case == "C1" else os.path.join(contacts, "run.py"))
     if case == "C1":
         meta["consistent_temperature_umin"] = 0.01
+        meta["contacts_run_sha256"] = sha256(os.path.join(contacts, "run.py"))
     if edit:
         edit(a, meta, deck)
     path = os.path.join(root, name or f"{case}-{rule}-{closure}-{lower}-{g}-{wind}-{dt}-{seed}")
@@ -408,6 +419,70 @@ def test_floor_run_total_and_no_scale(tmp_path):
         assert one(tmp_path / name, "C1", floor=[(3, 3, "species", 5e-14)], edit=edit)[0] == "MARKED"
 
 
+COL = {name: i for i, name in enumerate(FLOORS)}
+KINDS = ("density", "species", "species_roundoff", "w_species", "w_density", "w_pressure", "face_density", "face_pressure", "face_species")
+
+
+def cells(*changes):
+    """Sets entries of the arrays: (array, index, value)."""
+    def edit(a, meta, deck):
+        for key, index, value in changes:
+            a[key][index] = value
+    return edit
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_floor_of_round_off_size_is_exempt(tmp_path, kind):
+    """R 53-61: a complete record, up to the limit; also when the next step's input shows the floor again, with no new size."""
+    fake(tmp_path / "at", "C1", floor=[(3, 1, kind, 1e-13)])
+    fake(tmp_path / "again", "C1", floor=[(3, 3, kind, 5e-14), (4, 0, kind, 0.0)])
+    for name in ("at", "again"):
+        code, outs, text = score(tmp_path / name, "C1")
+        assert (code, outs) == (0, ["PASS"]) and "floors that mark (cells by state): none" in text, text
+    fake(tmp_path / "above", "C1", floor=[(3, 1, kind, 1.01e-13)])
+    assert score(tmp_path / "above", "C1")[:2] == (1, ["MARKED"])
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_floor_not_recorded_flag_marks(tmp_path, kind):
+    """R 53: the floor's own row of floor_steps says not recorded (-1 cells, infinite size), whatever floor_partial says."""
+    i = COL[kind]
+    for name, edit in (("as saved", cells(("floor_steps", (3, i, slice(0, 3)), np.inf), ("floor_steps", (3, i, slice(3, 5)), -1.0))),
+                       ("flag only", cells(("floor_steps", (3, i, slice(3, 5)), -1.0))),
+                       ("no size", cells(("floor_steps", (3, i, slice(0, 3)), 0.0))),
+                       ("no table", drop("floor_steps"))):
+        fake(tmp_path / name, "C1", floor=[(3, 1, kind, 5e-14)], edit=edit)
+        assert score(tmp_path / name, "C1")[:2] == (1, ["MARKED"]), name
+
+
+@pytest.mark.parametrize("value", [np.inf, np.nan, 0.0, -1.0])
+def test_floor_reference_must_be_a_size(tmp_path, value):
+    """R 57: no run total without a positive, finite initial mass or pressure x volume. R 56: faces have no run total."""
+    for kind in KINDS:
+        fake(tmp_path / kind, "C1", floor=[(3, 1, kind, 5e-14)], edit=cells(("floor_reference", slice(None), value)))
+        face = kind.startswith("face")
+        assert score(tmp_path / kind, "C1")[:2] == ((0, ["PASS"]) if face else (1, ["MARKED"])), kind
+
+
+@pytest.mark.parametrize("value", [0.0, -5e-14, np.nan])
+def test_floor_that_acted_has_an_amount(tmp_path, value):
+    """R 57: a counted floor whose amount is zero or negative has no size, also if another floor or step has one."""
+    for kind in KINDS[:6]:
+        for name, more in (("alone", []), ("other step", [(9, 1, kind, 5e-14)]), ("other floor", [(3, 1, "species" if kind != "species" else "density", 1e-14)])):
+            root = tmp_path / kind / name
+            fake(root, "C1", floor=[(3, 1, kind, 5e-14), *more], edit=cells(("floor_amounts", (3, 1, COL[kind]), value)))
+            assert score(root, "C1")[:2] == (1, ["MARKED"]), (kind, name)
+
+
+@pytest.mark.parametrize("case", ("C2", "C3", "C4"))
+def test_incomplete_floor_record_marks_every_case(tmp_path, case):
+    i = COL["species"]
+    for name, edit in (("flag", cells(("floor_steps", (3, i, slice(3, 5)), -1.0))), ("reference", cells(("floor_reference", 0, np.inf))),
+                       ("amount", cells(("floor_amounts", (3, 1, i), 0.0)))):
+        out, code, _ = one(tmp_path / name, case, floor=[(3, 1, "species", 5e-14)], edit=edit)
+        assert out.startswith("MARKED") and code == 1, name
+
+
 def test_floor_in_rejected_attempt_does_not_mark(tmp_path):
     out, _, text = one(tmp_path, "C4", taken=9, floor=[(9, 1, "density", 1.0)])
     assert out == "NO PASS, rejected at step 10, attempt 1" and "in the rejected attempt: {'density': {'stage 1': 1}}" in text
@@ -501,6 +576,91 @@ def test_missing_and_broken_files(tmp_path, case):
     assert code == 2 and "BAD INPUT" in text
     os.remove(os.path.join(path, "meta.json"))
     assert score(tmp_path, case)[0] == 2
+
+
+def passing(root, case):
+    """The runs of a passing line, closure-off runs included."""
+    if case == "C3":
+        c3(root)
+    elif case == "C1":
+        fake(root, case)
+    else:
+        for closure in ("on", "off"):
+            for dt in (27.5, 110.0):
+                fake(root, case, closure=closure, dt=dt)
+
+
+def text_file(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_unreadable_run_blocks_a_pass(tmp_path, case):
+    """A directory whose meta.json cannot be read may hold any run: no pass beside it, exit 2, and the last line names it."""
+    passing(tmp_path, case)
+    code, outs, text = score(tmp_path, case)
+    good = text.splitlines()[-1]
+    assert code == 0 and f"{case}: PASSED" in good
+    meta, settings = tmp_path / "second" / "meta.json", {"case": case, "rule": "D", "closure": "on", "lower": "x", "g": 0, "wind": 0, "dt": 1, "seed": None}
+    for broken in ("{", "", "[]", "{}", '{"settings": {"case": null}}', json.dumps({"settings": settings}), None):
+        os.remove(meta) if broken is None else text_file(meta, broken)
+        code, now, text = score(tmp_path, case)
+        assert code == 2 and now == outs and "PASSED" not in text and "second: BAD INPUT, meta.json" in text, broken
+        assert text.splitlines()[-1] == good.replace("PASSED", "NO VERDICT") + "; could not be read: second"
+    os.rmdir(tmp_path / "second")
+    os.symlink(tmp_path / "gone", tmp_path / "second")  # a link that leads nowhere
+    assert score(tmp_path, case)[0] == 2
+    os.remove(tmp_path / "second")
+    assert score(tmp_path, case)[0] == 0
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_unreadable_run_does_not_hide_a_failure(tmp_path, case):
+    if case == "C3":
+        c3(tmp_path, on={"temp": at(9, 9.0)})
+    else:
+        fake(tmp_path, case, temp=at(190, 9.0))
+    text_file(tmp_path / "second" / "meta.json", "{")
+    code, outs, text = score(tmp_path, case)
+    assert code == 1 and "FAIL" in outs and f"{case}: NOT PASSED" in text and text.splitlines()[-1].endswith("could not be read: second")
+
+
+@pytest.mark.parametrize("case, run", [("C2", {"wind": -40.0}), ("C2", {"rule": "P"}), ("C3", {"rule": "B"}), ("C4", {"rule": "off", "closure": "off"})])
+def test_reported_run_that_cannot_be_read_blocks_a_pass(tmp_path, case, run):
+    """The same for a run that decides nothing, when its arrays or its deck cannot be read. A5's closure-off runs: see there."""
+    passing(tmp_path, case)
+    path = fake(tmp_path, case, **run)
+    if case == "C3":  # reported in pairs
+        fake(tmp_path, case, **run, closure="off")
+    assert score(tmp_path, case)[0] == 0
+    name = os.path.basename(path)
+    for file, text in (("run.npz", ""), ("run.npz", "not an archive"), ("run.npz", None), ("deck-used.yaml", None)):
+        file = os.path.join(path, file)
+        os.remove(file) if text is None else text_file(file, text)
+        code, outs, text = score(tmp_path, case)
+        assert code == 2 and set(outs) == {"PASS"} and f"{case}: NO VERDICT" in text and text.splitlines()[-1].endswith(f"could not be read: {name}")
+
+
+def test_c3_shows_a_run_that_is_not_of_the_rule(tmp_path):
+    c3(tmp_path)
+    fake(tmp_path, "C3", wind=5.0)
+    code, _, text = score(tmp_path, "C3")
+    assert code == 0 and "no | rule D, closure on, 0.8/0.05, g -10, u 5 m/s, dt 110 s, seed 1 | - | BAD INPUT: not a set-up of the rule" in text
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_deck_and_driver_hashes(tmp_path, case):
+    """The file the deck was taken from is the agreed one; C1's driver too. The contact driver's hash is printed, not checked."""
+    for name, value in (("other", "0" * 64), ("none", None)):
+        out, code, _ = one(tmp_path / name, case, edit=put("meta", "deck_sha256", value))
+        assert (out, code) == ("BAD INPUT: deck_sha256 is not that of the case's deck", 2)
+    out, code, text = one(tmp_path / "driver", case, edit=put("meta", "driver_sha256", "0" * 64))
+    if case == "C1":
+        assert (out, code) == ("BAD INPUT: driver_sha256 is not that of run_c1.py", 2)
+        out, code, text = one(tmp_path / "contacts", case, edit=put("meta", "contacts_run_sha256", "0" * 64))
+    assert (out, code) == ("PASS", 0) and "compare by hand with the agreed contact driver run.py: SHA-256 " + "0" * 64 in text
 
 
 def test_two_runs_of_one_set_up(tmp_path):

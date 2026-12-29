@@ -13,7 +13,8 @@ usage: python -I score.py C1|C2|C3|C4 RUNS [--prototype SHA]
        RUNS: directory with one directory per run, as written by run_c1.py or ../454_phase1_contacts/run.py
        SHA:  the scored commit; only the agreed one is accepted (A4)
 exit:  0 the line passes, 1 it does not pass, 2 no verdict (a deciding run is missing, its files are damaged, or they are
-       not those of the rule's run). C2 and C4: the last line also says if the result may not be posted yet (A5)
+       not those of the rule's run; or it would pass, but a directory in RUNS could not be read). C2 and C4: the last line
+       also says if the result may not be posted yet (A5)
 """
 import argparse
 import glob
@@ -23,7 +24,6 @@ import math
 import os
 import re
 import sys
-import zipfile
 
 import numpy as np
 import yaml
@@ -34,6 +34,13 @@ WINDOW, CENTRE = 8000.0, 96000.0  # R 23
 F3_LIMIT = 1.0e-13  # R 54, 56, 57
 SCORED = "f3ced0af4fbdfe593174af89bb7ae1f2b8123c47"  # A4
 GATE = 0.01  # m/s, C1: R 11, A3
+# SHA-256 of the file each case's deck is taken from: tests/test_consistent_temperature.py for C1, else decks/c2.yaml to
+# c4.yaml of the contact driver; and of C1's driver, run_c1.py
+DECKS = {"C1": "e4b72323850f14c701c3be6ae8dec3c866a391253af145d4364f65cb54dc30e0",
+         "C2": "ed17116f9b277dc2d321383ca1a26ec05743b4ef8947b12de7b49d4e356b309e",
+         "C3": "1b3ab8664fded6421d9a14268dd7281f9590744005d39113f78b2ccf4c54fee9",
+         "C4": "4080eb5f7977474e84982670f961ac73686c738d2ac0740d68240693e29cdde1"}
+C1_DRIVER = "5f169dac8438b691632fca2d5a64b43fb40503815ef7c4265994c8f2265710e4"
 KELVIN = {"C2": 1.0, "C4": 1.0}  # R 23, 27; C1's two limits are in c1()
 
 # The set-ups of the rule. lower: vapour below the contact; steps: number of steps for each step length
@@ -106,6 +113,9 @@ class Run:
         if case == "C1":
             gate = meta.get("consistent_temperature_umin")
             need(gate == GATE, f"the gate read back from the loaded options is {gate}, not {GATE} m/s (A3)")
+            need(meta.get("driver_sha256") == C1_DRIVER, "driver_sha256 is not that of run_c1.py")
+        need(meta.get("deck_sha256") == DECKS[case], "deck_sha256 is not that of the case's deck")
+        self.contacts_run = str(meta.get("contacts_run_sha256" if case == "C1" else "driver_sha256"))  # printed only
         self.recording = self.deck(meta, case)
         self.arrays(case, c["steps"][dt], meta["ended"])
 
@@ -181,28 +191,36 @@ class Run:
                            + (f" [{'; '.join(notes)}]" if notes else "") + f"; in the rejected attempt: {show(total[1]) or 'none'}")
 
     def exempt(self, a, ok, cols, table, at, none, ref):
-        """R 53-61 for one floor type: (exempt?, text)."""
-        if not all(k in a for k in (table, "floor_amounts", "floor_reference")):
+        """R 53-61 for one floor type: (exempt?, text). A record that is incomplete or contradicts itself stores no size (R 53)."""
+        if not all(k in a for k in (table, "floor_steps", "floor_amounts", "floor_reference")):
             return False, "the record does not store its size"  # R 53
-        shape = {"floor_partial": (len(ok), 3), "floor_steps": (len(ok), 14, 5)}[table]
-        need(a[table].shape == shape and a["floor_amounts"].shape == (len(ok), 4, 14) and a["floor_reference"].shape == (3,), "a floor table has the wrong shape")
-        good, worst, counts = True, 0.0, a["floor_counts"][ok][:, :, cols]
-        rows = a[table][ok] if table == "floor_partial" else a[table][ok][:, cols[0]]
-        for k, row in enumerate(rows):
-            if not counts[k].any():
-                continue
-            ratio = float(row[at]) if math.isfinite(row[at]) else math.inf
-            worst = max(worst, ratio)
-            # The record leaves a zero only where the step's input shows again what the step before ended with (R 60, once only)
-            repeat = ratio == 0 and k > 0 and not counts[k][1:].any() and counts[k - 1][-1].any()
-            good = good and row[none] == 0 and (repeat or 0 < ratio <= F3_LIMIT)  # R 54-56
+        for k, shape in {"floor_partial": (len(ok), 3), "floor_steps": (len(ok), 14, 5), "floor_amounts": (len(ok), 4, 14), "floor_reference": (3,)}.items():
+            need(k not in a or a[k].shape == shape, "a floor table has the wrong shape")
+        good, worst, counts, own = True, 0.0, a["floor_counts"][ok][:, :, cols], a["floor_steps"][ok][:, cols]
+        # The record leaves a zero only where the step's input shows again what the step before ended with (R 60, once only)
+        again = np.zeros(counts.shape, bool)
+        again[1:, 0] = (counts[1:, 0] > 0) & (counts[:-1, -1] > 0)
+        for k in np.flatnonzero(counts.any((1, 2))):
+            acted = counts[k].any(0)
+            repeat = again[k, 0] & ~counts[k, 1:].any(0)
+            # each floor's own largest sum, then for partial densities that of the four together: (row, all of it a repeat?)
+            sums = [(own[k, j], repeat[j]) for j in np.flatnonzero(acted)]
+            good = good and all((row[3:] >= 0).all() for row, _ in sums)  # -1: not recorded
+            if table == "floor_partial":
+                sums = [(row[[0, 1, 3]], r) for row, r in sums] + [(a[table][ok][k], repeat[acted].all())]
+            for row, r in sums:
+                ratio = float(row[at]) if math.isfinite(row[at]) else math.inf
+                worst = max(worst, ratio)
+                good = good and row[none] == 0 and (0 < ratio <= F3_LIMIT or (ratio == 0 and bool(r)))  # R 54-56
         text = f"largest per step {worst!r}"
         if ref is not None:  # R 57; R 56: faces have no run total
-            amount, whole = math.fsum(a["floor_amounts"][ok][:, :, cols].ravel()), float(a["floor_reference"][ref])
-            total = amount / whole if whole > 0 and math.isfinite(amount) else math.inf
-            good = good and total <= F3_LIMIT * int(ok.sum())
-            text += f", run total {total!r}"
-        return good, text
+            amounts, whole = a["floor_amounts"][ok][:, :, cols], float(a["floor_reference"][ref])
+            sized = (amounts >= 0).all() and ((amounts > 0) | again)[counts > 0].all()  # a floor that acted has an amount
+            amount = math.fsum(amounts.ravel()) if np.isfinite(amounts).all() else math.inf
+            total = amount / whole if 0 < whole < math.inf else math.inf
+            good = good and bool(sized) and total <= F3_LIMIT * int(ok.sum())
+            text += f", run total {total!r}" + ("" if sized else ", a floor without an amount")
+        return bool(good), text
 
     def blocked(self):
         """Why this run cannot be a pass whatever its errors are, or ''."""
@@ -277,7 +295,10 @@ def c3(runs, get):
     decide = [("D", x, low, g, 0.0, 110.0, seed) for low in c["lower"] for g in c["g"] for seed in c["seed"] for x in ("on", "off")]
     for key in ordered("C3", runs, decide):
         run = get(key)
-        if not isinstance(run, str):  # R 25: max |w| after every step is reported for both arms
+        if isinstance(run, str):
+            if key not in decide:  # not in the comparisons below
+                yield False, name_of(key), "-", run
+        else:  # R 25: max |w| after every step is reported for both arms
             text = f"peak |T - 348 K| {run.peak()!r} K; max |w| after each step [m/s]: {[float(q) for q in run.speed]}"
             yield False, name_of(key), text, "reported" + (", TEST ONLY" if run.test_only else "") + (f"; {run.blocked()}" if run.blocked() else "")
     for rule in "DPB":
@@ -339,19 +360,24 @@ def main():
     if args.prototype != SCORED:
         p.error(f"the scored commit is {SCORED} (A4)")
     print(f"{args.case} | prototype {args.prototype} | score.py SHA-256 {sha256(os.path.abspath(__file__))}")
-    runs, files = {}, []
-    for path in sorted(q for q in glob.glob(os.path.join(args.runs, "*")) if os.path.isdir(q)):
+    # A5: each deciding run has its closure-off run beside it
+    beside = both_steps(args.case, "off") if args.case in ("C2", "C4") else []
+    runs, files, unread = {}, [], []  # unread: directories that could not be read; none may stand beside a pass
+    for path in sorted(q for q in glob.glob(os.path.join(args.runs, "*")) if os.path.isdir(q) or not os.path.exists(q)):
         name = os.path.basename(path)
         try:
             with open(os.path.join(path, "meta.json")) as f:
                 meta = json.load(f)
+            if not isinstance(meta["settings"]["case"], str):
+                raise ValueError("no case")
             if meta["settings"]["case"] != args.case:
                 print(f"  {name}: case {meta['settings']['case']}, not read")
                 continue
             key = key_of(meta["settings"])
-            hash(key)
-        except (OSError, ValueError, KeyError, TypeError) as err:
+            hash(key), name_of(key)
+        except Exception as err:  # it cannot be told which run this is
             print(f"  {name}: BAD INPUT, meta.json: {type(err).__name__}: {err}")
+            unread.append(name)
             continue
         try:
             run = Run(path, meta, args.case, args.prototype)
@@ -359,13 +385,17 @@ def main():
             files.append(f"    {name}: {run.taken} steps taken, {run.rejected} rejected; {run.ended}; {run.floor_text}")
         except Bad as err:
             run = f"BAD INPUT: {err}"
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile, yaml.YAMLError) as err:
+        except Exception as err:  # a file that is missing or cannot be read
             run = f"BAD INPUT: {type(err).__name__}: {err}"
+            if key not in beside:  # A5: the verdict stays, the last line says NOT TO BE POSTED
+                unread.append(name)
         if key in runs:  # no choice between two runs, and no rerun in place of a run (R 51)
             run = "BAD INPUT: more than one run of this set-up"
         runs[key] = run
     if len({json.dumps(r.libs, sort_keys=True) for r in runs.values() if isinstance(r, Run)}) > 1:
         print("  the runs come from more than one build of the prototype (libraries_sha256 differ)")
+    for q in sorted({r.contacts_run for r in runs.values() if isinstance(r, Run)}):
+        print(f"  not checked here, compare by hand with the agreed contact driver run.py: SHA-256 {q}")
     get = lambda key: runs.get(key, "MISSING")
     rows = list({"C1": lambda: c1(runs, get), "C2": lambda: c2_c4("C2", runs, get), "C3": lambda: c3(runs, get), "C4": lambda: c2_c4("C4", runs, get)}[args.case]())
     print("files read and floors (R 51):", *files, sep="\n")
@@ -375,13 +405,15 @@ def main():
     for case, text in ADDED.items():
         if case == args.case:
             print(f"added reading, not rule text: {text}")
-    # A5: each deciding run has its closure-off run beside it
-    alone = [name_of(k) for k in both_steps(args.case, "off") if isinstance(get(k), str)] if args.case in ("C2", "C4") else []
+    alone = [name_of(k) for k in beside if isinstance(get(k), str)]
     outs = [out for deciding, _, _, out in rows if deciding]
     code, text = verdict(outs)
+    if code == 0 and unread:
+        code, text = 2, "NO VERDICT"
     partial = "".join(f" ({t.split(';')[0]}, in the band 0.35-1.75 K: PARTIAL is not a pass)" for _, _, t, out in rows if out == "PARTIAL")  # R 21
     print(f"{args.case}: {text}{partial}, {outs.count('PASS')} of {len(outs)} deciding rows pass"
-          + (f"; NOT TO BE POSTED (A5), closure-off run missing or its files not usable: {'; '.join(alone)}" if alone else ""))
+          + (f"; NOT TO BE POSTED (A5), closure-off run missing or its files not usable: {'; '.join(alone)}" if alone else "")
+          + (f"; could not be read: {', '.join(unread)}" if unread else ""))
     return code
 
 
