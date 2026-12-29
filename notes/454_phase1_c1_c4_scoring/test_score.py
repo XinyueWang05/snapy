@@ -383,9 +383,10 @@ def test_closure_off_run_must_be_there_to_post(tmp_path, case):
     for file in os.listdir(path):
         os.remove(os.path.join(path, file))
     os.rmdir(path)
+    assert f"{case}: PASSED" in last() and "NOT TO BE POSTED" in last()  # missing again: the verdict stays
     for name in ("one", "two"):  # not scored, so no duplicate scored runs; but it is not clear which one is to be shown
         fake(tmp_path, case, name, closure="off", dt=110.0)
-    assert f"{case}: PASSED" in last() and "NOT TO BE POSTED" in last() and "(more than one run)" in last()
+    assert f"{case}: NO VERDICT (duplicate closure-off runs: " in last() and "NOT TO BE POSTED" in last() and "(more than one run)" in last()
 
 
 # C3 ------------------------------------------------------------------------------------------------------------------
@@ -749,6 +750,67 @@ def test_closure_off_run_that_cannot_be_read_blocks_a_pass(tmp_path, case, file,
         assert code == (1 if bad else 2) and outs == ["FAIL" if bad else "PASS", "PASS"]
         assert f"{case}: " + ("NOT PASSED" if bad else f"NO VERDICT (unreadable run beside a pass: {name})") in last(text)
         assert "NOT TO BE POSTED" in last(text) and last(text).endswith(f"could not be read: {name}")
+
+
+REFUSED = {
+    "not the recorded one": put("meta", "deck_used", {"deck-used.yaml": "0"}), "not a full-length run": put("settings", "full", False),
+    "TEST ONLY label is wrong": put("meta", "label", ""), "another closure setting": deck_key(True), "deck_sha256": put("meta", "deck_sha256", "0" * 64)}
+
+
+@pytest.mark.parametrize("case", ["C2", "C4"])
+@pytest.mark.parametrize("dt", [27.5, 110.0])
+@pytest.mark.parametrize("why", REFUSED)
+def test_closure_off_run_that_is_refused_blocks_a_pass(tmp_path, case, dt, why):
+    """In place of the closure-off run, or as a second one: NO VERDICT, exit 2, beside a pass; a failure stays NOT PASSED, exit 1."""
+    for bad in (False, True):
+        for second in (False, True):
+            root = tmp_path / f"{bad}{second}"
+            line(root, case, bad=bad)
+            if not second:
+                shutil.rmtree([root / q for q in os.listdir(root) if "-off-" in q and f"-{dt}-" in q][0])
+            fake(root, case, name="odd", closure="off", dt=dt, edit=REFUSED[why])
+            code, outs, text = score(root, case)
+            assert code == (1 if bad else 2) and outs == ["FAIL" if bad else "PASS", "PASS"] and (bad or why in last(text))
+            assert last(text).startswith(f"{case}: NOT PASSED, " if bad else f"{case}: NO VERDICT (unreadable run beside a pass: odd (BAD INPUT: ")
+            assert "NOT TO BE POSTED" in last(text) and "duplicate" not in last(text)
+
+
+@pytest.mark.parametrize("case", ["C2", "C4"])
+@pytest.mark.parametrize("dt", [27.5, 110.0])
+@pytest.mark.parametrize("value", [0.0, 9.0])
+def test_closure_off_run_that_is_there_twice_blocks_a_pass(tmp_path, case, dt, value):
+    """Whatever the closure-off runs give."""
+    for bad in (False, True):
+        root = tmp_path / str(bad)
+        line(root, case, bad=bad)
+        name = [q for q in os.listdir(root) if "-off-" in q and f"-{dt}-" in q][0]
+        assert score(root, case)[0] == bad
+        fake(root, case, name="again", closure="off", dt=dt, temp=at(190, value))
+        code, outs, text = score(root, case)
+        assert code == (1 if bad else 2) and outs == ["FAIL" if bad else "PASS", "PASS"] and "NOT TO BE POSTED" in last(text)
+        assert last(text).startswith(f"{case}: NOT PASSED, " if bad else f"{case}: NO VERDICT (duplicate closure-off runs: rule D, closure off, ")
+        assert bad or f": {name}, again), 2 of 2 deciding rows pass; " in last(text)
+
+
+@pytest.mark.parametrize("case", ["C2", "C4"])
+def test_closure_off_run_that_is_missing_keeps_the_verdict(tmp_path, case):
+    for bad in (False, True):
+        for gone in ((27.5,), (110.0,), (27.5, 110.0)):
+            root = tmp_path / f"{bad}{gone}"
+            line(root, case, bad=bad)
+            for dt in gone:
+                shutil.rmtree([root / q for q in os.listdir(root) if "-off-" in q and f"-{dt}-" in q][0])
+            code, _, text = score(root, case)
+            assert code == bad and last(text).startswith(f"{case}: {'NOT ' * bad}PASSED, ") and "NOT TO BE POSTED" in last(text)
+
+
+@pytest.mark.parametrize("case", ["C2", "C4"])
+def test_other_reported_runs_twice_or_refused_do_not_touch_the_verdict(tmp_path, case):
+    line(tmp_path, case)
+    for name, kw in (("p1", {"rule": "P"}), ("p2", {"rule": "P"}), ("m1", {"rule": "off"}), ("m2", {"rule": "off"}),
+                     ("bad", {"rule": "B", "edit": put("settings", "full", False)})):
+        fake(tmp_path, case, name, closure="off", **kw)
+    assert score(tmp_path, case)[0] == 0
 
 
 def test_c3_shows_a_run_that_is_not_of_the_rule(tmp_path):
