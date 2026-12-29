@@ -2,7 +2,7 @@
 
 **No real C1 to C4 case has been run or scored with these files.** A line is scored only after Sihe, Xinyue and Jiheng have confirmed its texts (R 74).
 
-- **R** = `notes/454_net_flux_solve/rule-text-454.md` at cshsgy/snapy `1c5baffb5b4365cf1d99574cc988b9d203dfab9d`. "R 21" is its line 21.
+- **R** = `notes/454_net_flux_solve/rule-text-454.md` at cshsgy/snapy `ae3ac6e2e5a21eef3dceb389e402932ffe7aac5c`. "R 21" is its line 21.
 - **DR**, **PLAN** = `rule-draft-454-v2.md`, `prototype-plan-454-v2.md` in the same folder at jihenghu/snapy `9a08bef3d3da0d1d30e7eb6effd1753f9e9a3c2b`.
 - **Contact files** = `../454_phase1_contacts/` at jihenghu/snapy `b5e7f6d1bde874696659804cf96f7d3b82bd3413`, unchanged here.
 

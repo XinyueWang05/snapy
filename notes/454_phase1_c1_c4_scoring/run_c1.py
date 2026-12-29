@@ -2,7 +2,7 @@
 """Driver for C1 of the #454 study. It steps the run and saves raw states and the floor record.
 It computes no score and prints none.
 
-R = notes/454_net_flux_solve/rule-text-454.md at cshsgy/snapy 1c5baffb5b4365cf1d99574cc988b9d203dfab9d.
+R = notes/454_net_flux_solve/rule-text-454.md at cshsgy/snapy ae3ac6e2e5a21eef3dceb389e402932ffe7aac5c.
 
 Set-up (R 21): the deck and the starting column are taken from tests/test_consistent_temperature.py (DECK, column),
 not copied. Two keys are added: the closure (R 21) and dynamics/face-event-counts (R 49, 64). The design A key, the

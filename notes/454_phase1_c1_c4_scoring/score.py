@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Scores C1, C2, C3 or C4 of the #454 study from saved runs. Reads files only; it never steps snapy.
 
-R  = notes/454_net_flux_solve/rule-text-454.md at cshsgy/snapy 1c5baffb5b4365cf1d99574cc988b9d203dfab9d.
+R  = notes/454_net_flux_solve/rule-text-454.md at cshsgy/snapy ae3ac6e2e5a21eef3dceb389e402932ffe7aac5c.
 DR = notes/454_net_flux_solve/rule-draft-454-v2.md at jihenghu/snapy 9a08bef3d3da0d1d30e7eb6effd1753f9e9a3c2b.
 "R 21" is line 21 of R. C1: R 21. C2: R 23. C3: R 25. C4: R 27. Floors: R 49-66. Runs that end early: DR 22.
 Deciding runs: closure on (C3: on and off), face rule D (DR 26). All other runs of the case found in RUNS are reported.
