@@ -859,6 +859,33 @@ def test_run_recorded_without_a_rule(tmp_path, case):
         assert not bad or last(text).startswith(f"{case}: NOT PASSED") and good.startswith(f"{case}: NOT PASSED")
 
 
+@pytest.mark.parametrize("case", CASES)
+def test_run_recorded_as_another_case_is_named(tmp_path, case):
+    """With this case's deck hash: named in the last line; the verdict and the exit status stay. A run with its own case's deck is not."""
+    for bad in (False, True):
+        root = tmp_path / str(bad)
+        line(root, case, bad=bad)
+        before = score(root, case)
+        other = CASES[CASES.index(case) - 1]
+        fake(root, other, name="of its own case")
+        assert score(root, case)[:2] == before[:2] and last(score(root, case)[2]) == last(before[2])
+        first_run(root, case, name="second", bad=True, edit=put("settings", "case", other))
+        first_run(root, case, name="third", bad=True, edit=put("settings", "case", "SMOKE"))  # a full-length run is no smoke run
+        got = score(root, case)
+        assert got[:2] == before[:2] and got[0] == bad
+        assert last(got[2]) == last(before[2]) + f"; not read, recorded as another case but with {case}'s deck: second (case {other}), third (case SMOKE)"
+
+
+def test_smoke_run_is_not_named(tmp_path):
+    """run_c1.py --smoke saves C1's deck hash with case SMOKE and full false. It is skipped on purpose."""
+    fake(tmp_path, "C1")
+    good = last(score(tmp_path, "C1")[2])
+    smoke = both(put("settings", "case", "SMOKE"), put("settings", "full", False), put("meta", "steps_asked", 6))
+    fake(tmp_path, "C1", name="smoke", edit=smoke)
+    code, _, text = score(tmp_path, "C1")
+    assert code == 0 and "smoke: case SMOKE, not read" in text and last(text) == good == "C1: PASSED, 1 of 1 deciding rows pass"
+
+
 @pytest.mark.parametrize("case", ("C2", "C3", "C4"))
 def test_no_directory_is_named_twice(tmp_path, case):
     """A row without a scored run names the runs that are not used for it; they are not named again as beside a pass."""
@@ -1061,7 +1088,7 @@ def test_driver_smoke_is_bitwise_the_shipped_test(tmp_path):
         # the velocity that C3 reads belongs to the same state as u
         assert np.allclose(f["w"][-1, 1], f["u"][-1, 1] / f["u"][-1, [0, 5, 6]].sum(0), rtol=1e-13, atol=0)
     code, _, text = score(tmp_path, "C1")
-    assert code == 2 and "case SMOKE, not read" in text
+    assert code == 2 and "case SMOKE, not read" in text and "recorded as another case" not in text
     with open(tmp_path / "s" / "meta.json") as f:  # A3
         assert json.load(f)["consistent_temperature_umin"] == 0.01
 

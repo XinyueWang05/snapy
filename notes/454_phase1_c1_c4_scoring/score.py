@@ -435,6 +435,13 @@ def why_none(claims, unread, rows, off_twice):
                                                          ("duplicate closure-off runs", off_twice)) if q)
 
 
+def misplaced(meta, case):
+    """Is this run of another case one with this case's deck? run_c1.py --smoke is excepted: made-up column, C1's deck file, never scored."""
+    s = meta["settings"]
+    smoke = s["case"] == "SMOKE" and s.get("full") is False
+    return meta.get("deck_sha256") == DECKS[case] and not smoke
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("case", choices=CASES)
@@ -447,6 +454,7 @@ def main():
     # A5: each deciding run has its closure-off run beside it
     beside = [(k[0], "off", *k[2:]) for k in required(args.case)] if args.case in ("C2", "C4") else []
     runs, files, unread = {}, [], {}  # unread: {directory that could not be read or is refused: why refused, or ''}; none may stand beside a pass
+    elsewhere = []  # runs with this case's deck whose record names another case: named, but they change nothing
     for path in sorted(q for q in glob.glob(os.path.join(args.runs, "*")) if os.path.isdir(q) or not os.path.exists(q)):
         name = os.path.basename(path)
         try:
@@ -456,6 +464,8 @@ def main():
                 raise ValueError("no case")
             if meta["settings"]["case"] != args.case:
                 print(f"  {name}: case {meta['settings']['case']}, not read")
+                if misplaced(meta, args.case):
+                    elsewhere.append(f"{name} (case {meta['settings']['case']})")
                 continue
             why = unshown(path, meta["settings"])
             need(not why, f"closure state not shown: {why}")
@@ -505,7 +515,8 @@ def main():
         note = "".join(f" ({t.split(';')[0]}, in the band 0.35-1.75 K: PARTIAL is not a pass)" for _, _, t, out in rows if out == "PARTIAL")
     print(f"{args.case}: {text}{note}, {outs.count('PASS')} of {len(outs)} deciding rows pass"
           + (f"; NOT TO BE POSTED (A5), closure-off run missing or its files not usable: {'; '.join(alone)}" if alone else "")
-          + (f"; could not be read: {', '.join(cut)}" if cut else ""))
+          + (f"; could not be read: {', '.join(cut)}" if cut else "")
+          + (f"; not read, recorded as another case but with {args.case}'s deck: {', '.join(elsewhere)}" if elsewhere else ""))
     return code
 
 
