@@ -19,7 +19,30 @@ python -I score.py C1 RUNS --prototype FULL_SHA     # the same for C2, C3, C4; F
 python -m pytest -q test_score.py
 ```
 
-`score.py` ends with 0 (passes), 1 (does not pass) or 2 (no verdict: a deciding run is missing, its files are damaged, or they are not those of the rule's run; or the line would pass, but a directory in RUNS could not be read). It prints every value unrounded, the floors of every run, and the SHA-256 of every file it read.
+`score.py` prints every value unrounded, the floors of every run, and the SHA-256 of every file it read. Its exit status:
+
+| Exit | Last line | Meaning |
+|---|---|---|
+| 0 | PASSED | every deciding row has one run that can be scored, and it passes |
+| 1 | NOT PASSED | a deciding row has one run that can be scored, and that run does not pass |
+| 2 | NO VERDICT | neither of the two; see below |
+
+## NO VERDICT (exit 2)
+
+**Exit 2 is neither PASSED nor NOT PASSED. A caller must not treat it as either**, for example with `if score.py ...; then ... else ...`, which takes 2 for a failure. Nothing in this folder or in `../454_phase1_contacts/` calls `score.py`, except `test_score.py`, which tests for 0, 1 and 2 separately. Python also ends with 1 if a script crashes, and with 2 after a wrong argument; then there is no last line "C1: ...". So a caller reads the last line together with the exit status.
+
+Agreed by Sihe, Xinyue and Jiheng: these three cases have no verdict. The last line names each one that applies, with the set-up and the directories (392-407). The points under the table say how the script applies them.
+
+| Printed | When |
+|---|---|
+| `duplicate scored runs` | two or more runs that can be scored for the same deciding row, whether they pass, fail or differ. Each keeps its row in the table, with its directory, its values and its outcome, so a failure is not hidden |
+| `no scored run` | a deciding row has no run that can be scored: none is there, or those that are there are damaged or refused (then they are named). Also if the two arms of a C3 row come from different builds |
+| `unreadable run beside a pass` | a row passes, but a directory in RUNS cannot be read, or a second run for a deciding row is refused |
+
+- **What a duplicate is** (268-279). Two runs for the same required set-up: arm, contact, gravity, wind, step length and seed. The several runs that C2, C3 and C4 need are different rows, not duplicates. In C3 the closure-off arm is required too. Two runs that are only reported (40 m/s, rules P and B) do not touch the verdict.
+- **C1 has one row.** Every C1 run in RUNS is for that row, also one with another set-up, unless its files show that the closure is off. Such a run is only reported (305-308).
+- **A damaged or contradictory second run** cannot be scored, so it is no candidate. "Damaged": a file is missing or cannot be read. "Contradictory": its files do not agree with its record, or are not those of a run of the rule. Beside a pass it gives NO VERDICT. Beside the only candidate, if that one fails, the line stays NOT PASSED.
+- **A failure of another row stays a failure.** If a row with one candidate fails, the line is NOT PASSED (exit 1), also when another row has two runs or none: no choice there could make the line pass (383-389).
 
 ## C1 driver
 
@@ -33,23 +56,23 @@ python -m pytest -q test_score.py
 
 | Rule | `score.py` |
 |---|---|
-| R 21: C1's set-up; 32 middle layers; < 0.35 pass, 0.35 to 1.75 partial, else fail | 48; 261; 262. PARTIAL is not a pass: 345-351 |
-| R 23: C2's set-up, -4 m/s decides; window within 8 km of 96 km + u t; < 1 K at both steps | 49, 280; 245-247; 44, 274 |
-| R 23, 27: closure off and 40 m/s are reported, not scored | 288-289 |
-| R 25: C3's set-up; peak at most 1.01 times closure off; growth with w0; guard | 50; 324; 249-251, 322; 322 |
-| R 25: a run that ends early does not pass; max \|w\| after every step for both arms | 336-337; 296-303 |
-| R 27: C4's set-up; whole column, < 1 K (at both steps: G2 below) | 51; 273, 44, 274 |
-| R 11, 12, 16, 39: gate 0 with the key on, TEST ONLY label, no filter, no #454 key | 135, 108, 130, 131 |
-| R 49, 64: no record or no `face-event-counts`: "floors not recorded", no pass | 140, 175-177, 229 |
-| R 51, 66: a floor in an accepted step marks the run; floor, cells and stages shown; rejected attempts reported only | 180-191, 231 |
-| R 53-61 (F3): size per cell or face at most 1e-13, scale, run total, types never exempt, once-only input state | 62-67, 193-223 |
-| DR 18: both C3 arms from one build | 317-318 |
-| DR 22: early end does not pass; "not scorable" if C3's closure-off arm ends early | 234-235; 332-333 |
-| DR 26: rule D decides, P and B are reported | 280, 295, 305-310 |
+| R 21: C1's set-up; 32 middle layers; < 0.35 pass, 0.35 to 1.75 partial, else fail | 52; 303; 304. PARTIAL is not a pass: 383-386 |
+| R 23: C2's set-up, -4 m/s decides; window within 8 km of 96 km + u t; < 1 K at both steps | 53, 265; 249-251; 48, 315 |
+| R 23, 27: closure off and 40 m/s are reported, not scored | 292-293, 322-323 |
+| R 25: C3's set-up; peak at most 1.01 times closure off; growth with w0; guard | 54; 362; 253-255, 360; 360 |
+| R 25: a run that ends early does not pass; max \|w\| after every step for both arms | 374-375; 330-336 |
+| R 27: C4's set-up; whole column, < 1 K (at both steps: G2 below) | 55; 314, 48, 315 |
+| R 11, 12, 16, 39: gate 0 with the key on, TEST ONLY label, no filter, no #454 key | 139, 112, 134, 135 |
+| R 49, 64: no record or no `face-event-counts`: "floors not recorded", no pass | 144, 179-181, 233 |
+| R 51, 66: a floor in an accepted step marks the run; floor, cells and stages shown; rejected attempts reported only | 184-195, 235 |
+| R 53-61 (F3): size per cell or face at most 1e-13, scale, run total, types never exempt, once-only input state | 66-71, 197-227 |
+| DR 18: both C3 arms from one build | 348, 355-356 |
+| DR 22: early end does not pass; "not scorable" if C3's closure-off arm ends early | 238-239; 370-371 |
+| DR 26: rule D decides, P and B are reported | 258-265, 337-345 |
 
 The script also refuses a run that is not what its record says: other set-up, short run, other build, missing array or wrong shape. A value that is not finite is a result of the run, not a reason to refuse it (A6).
 
-**Deck and driver hashes** (39-43, 116-118). A run is refused if:
+**Deck and driver hashes** (43-47, 120-122). A run is refused if:
 
 - `deck_sha256` in its `meta.json` is not that of the case's deck: `tests/test_consistent_temperature.py` for C1, `decks/c2.yaml` to `c4.yaml` of the contact files for C2 to C4;
 - for C1, `driver_sha256` is not that of `run_c1.py`;
@@ -59,9 +82,7 @@ In `deck-used.yaml` itself only these are checked: filter, #454 key, face rule, 
 
 **A floor is exempt under F3 only with a complete record.** It marks the run if its own row in `floor_steps` says "not recorded" (-1) or has no size, if the initial mass or pressure x volume is not positive and finite, or if it was counted without an amount above zero. A zero is accepted only where a step's input shows again what the step before ended with (R 60). Face floors have no run total (R 56), so their amounts and the initial totals are not used.
 
-**A directory that cannot be read blocks a pass** (366-380, 390-391, 411-412). If `meta.json` cannot be read, the script cannot tell which run it is. The same holds for a reported run whose arrays or deck cannot be read. A line that would pass is then NO VERDICT (exit 2), and the last line names the directory. A line that does not pass stays NOT PASSED (exit 1). Closure-off runs under A5 keep A5's treatment: the verdict stays and the line is NOT TO BE POSTED. RUNS must therefore hold run directories only; one without a `meta.json` also blocks a pass.
-
-**A second C1 run** is only reported if its files show that the closure is off. Any other C1 run in RUNS keeps deciding (263-265).
+**A directory that cannot be read blocks a pass** (422-448, 466-467). If `meta.json` cannot be read, the script cannot tell which run it is. The same holds for a reported run whose arrays or deck cannot be read. Closure-off runs under A5 keep A5's treatment: the verdict stays and the line is NOT TO BE POSTED. RUNS must therefore hold run directories only; one without a `meta.json` also blocks a pass.
 
 ## Agreed answers
 
@@ -69,12 +90,12 @@ Agreed by Sihe, Xinyue and Jiheng in the #454 thread. The rule file is not chang
 
 | | Where | Answer | `score.py` | Test |
 |---|---|---|---|---|
-| A1 | R 23, "within 8 km" | A layer centred exactly 8 km from the window's centre is in the window (this happens at 27.5 s, after steps 25 and 75) | 247 | `test_c2_layer_at_exactly_8_km_counts` |
-| A2 | R 21 | A C1 run that is rejected or ends early is NOT PASSED, whatever its peak; it is never PARTIAL. Answer 2 applies to rejected or early-ended runs only. A full-length C1 run with a peak in 0.35-1.75 K prints PARTIAL under rule line 21, and the line is NOT PASSED. | 234-235, 262; printed 413-414 | `test_c1_early_end_does_not_pass`, `test_c1_partial_prints_peak_and_band`, `test_c1_partial_only_for_a_full_length_run` |
-| A3 | R 11 | C1's gate is the default, 0.01 m/s. `run_c1.py` leaves the key out, reads the value back from the loaded options and saves it as `consistent_temperature_umin` in `meta.json` | 36, 113-115; `run_c1.py` 81-83, 90, 170 | `test_c1_gate`, `test_driver_reads_the_gate_back`, `test_driver_smoke_is_bitwise_the_shipped_test` |
-| A4 | DR 23 | The scored commit is `f3ced0af4fbdfe593174af89bb7ae1f2b8123c47`. `aa1c538a1d41b20fee32dccfce22d96be6c023c1` is used only for the deck load check (`run_c1.py --load-only`) | 35, 111, 360-361 | `test_scored_commit` |
-| A5 | R 23, 27, "reported alongside", "in the same table" | A C2 or C4 result is posted only together with the closure-off run (rule D) of each deciding run. If one is missing or its files cannot be used, the last line says NOT TO BE POSTED and names it. The verdict and the exit code stay | 364, 390, 408-415 | `test_closure_off_run_must_be_there_to_post` |
-| A6 | R 21 to 27 | A value that is not finite in the saved state (`temperature`, `u`, `w`) after an accepted step means the line is not passed. If C3's closure-off arm is rejected: "not scorable, closure-off arm rejected at step n". A run is unusable only if a file is missing or damaged | 166-170, 232-233, 334-335; rejected arm 332-333 | `test_not_finite_does_not_pass`, `test_c3`, `test_missing_and_broken_files` |
+| A1 | R 23, "within 8 km" | A layer centred exactly 8 km from the window's centre is in the window (this happens at 27.5 s, after steps 25 and 75) | 251 | `test_c2_layer_at_exactly_8_km_counts` |
+| A2 | R 21 | A C1 run that is rejected or ends early is NOT PASSED, whatever its peak; it is never PARTIAL. Answer 2 applies to rejected or early-ended runs only. A full-length C1 run with a peak in 0.35-1.75 K prints PARTIAL under rule line 21, and the line is NOT PASSED. | 238-239, 304; printed 469-471 | `test_c1_early_end_does_not_pass`, `test_c1_partial_prints_peak_and_band`, `test_c1_partial_only_for_a_full_length_run` |
+| A3 | R 11 | C1's gate is the default, 0.01 m/s. `run_c1.py` leaves the key out, reads the value back from the loaded options and saves it as `consistent_temperature_umin` in `meta.json` | 40, 117-119; `run_c1.py` 81-83, 90, 170 | `test_c1_gate`, `test_driver_reads_the_gate_back`, `test_driver_smoke_is_bitwise_the_shipped_test` |
+| A4 | DR 23 | The scored commit is `f3ced0af4fbdfe593174af89bb7ae1f2b8123c47`. `aa1c538a1d41b20fee32dccfce22d96be6c023c1` is used only for the deck load check (`run_c1.py --load-only`) | 39, 115, 416-417 | `test_scored_commit` |
+| A5 | R 23, 27, "reported alongside", "in the same table" | A C2 or C4 result is posted only together with the closure-off run (rule D) of each deciding run. If one is missing, there more than once or its files cannot be used, the last line says NOT TO BE POSTED and names it. The verdict and the exit code stay | 420, 446, 463, 472 | `test_closure_off_run_must_be_there_to_post` |
+| A6 | R 21 to 27 | A value that is not finite in the saved state (`temperature`, `u`, `w`) after an accepted step means the line is not passed. If C3's closure-off arm is rejected: "not scorable, closure-off arm rejected at step n". A run is unusable only if a file is missing or damaged | 170-174, 236-237, 372-373; rejected arm 370-371 | `test_not_finite_does_not_pass`, `test_c3`, `test_missing_and_broken_files` |
 
 A6 concerns the deciding runs. A closure-off run of C2 or C4 and the 40 m/s runs are reported with what happened to them and decide nothing (R 23, 27). A run that is intact but not a run of the rule (another build, another deck, a filter that is on) is still refused as BAD INPUT.
 
@@ -84,10 +105,10 @@ A6 concerns the deciding runs. A closure-off run of C2 or C4 and the 40 m/s runs
 
 | | Kind | Reading | `score.py` | Test |
 |---|---|---|---|---|
-| G1 | **Added reading of R 25, not rule text** | C3: max \|w\| is taken over the whole column. R 25 says "whole column" only for the peak | 164; printed 53, 405-407 | `test_c3_speed_is_over_the_whole_column` |
-| G2 | **Added reading of R 27, not rule text** | C4: the limit must hold at both step lengths | 280, 347; printed 54, 405-407 | `test_c4_both_step_lengths` |
-| G3a | R 51, 60 | A floor replaced a value that is not finite in an accepted step: the run is "marked" and the case is not passed | 168-169, 183, 230-231, 326-329 | `test_floored_not_finite_is_marked` |
-| G3b | with A6 | C3's closure-off arm has a value that is not finite after an accepted step without a floor: "not scorable, closure-off arm not finite at step n". "Without a floor" means that no floor that marks acted in that step | 166-170, 330-331 | `test_c3_closure_off_arm_not_finite` |
+| G1 | **Added reading of R 25, not rule text** | C3: max \|w\| is taken over the whole column. R 25 says "whole column" only for the peak | 168; printed 57, 460-462 | `test_c3_speed_is_over_the_whole_column` |
+| G2 | **Added reading of R 27, not rule text** | C4: the limit must hold at both step lengths | 265, 387; printed 58, 460-462 | `test_c4_both_step_lengths` |
+| G3a | R 51, 60 | A floor replaced a value that is not finite in an accepted step: the run is "marked" and the case is not passed | 172-173, 187, 234-235, 364-367 | `test_floored_not_finite_is_marked` |
+| G3b | with A6 | C3's closure-off arm has a value that is not finite after an accepted step without a floor: "not scorable, closure-off arm not finite at step n". "Without a floor" means that no floor that marks acted in that step | 170-174, 368-369 | `test_c3_closure_off_arm_not_finite` |
 
 The script prints G1 and G2 with the result, as added readings.
 

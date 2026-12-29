@@ -12,13 +12,17 @@ rule text.
 usage: python -I score.py C1|C2|C3|C4 RUNS [--prototype SHA]
        RUNS: directory with one directory per run, as written by run_c1.py or ../454_phase1_contacts/run.py
        SHA:  the scored commit; only the agreed one is accepted (A4)
-exit:  0 the line passes, 1 it does not pass, 2 no verdict (a deciding run is missing, its files are damaged, or they are
-       not those of the rule's run; or it would pass, but a directory in RUNS could not be read). C2 and C4: the last line
-       also says if the result may not be posted yet (A5)
+exit:  0 the line passes, 1 it does not pass, 2 NO VERDICT: neither of the two, and a caller must not turn it into either.
+       The last line names each case that applies, with the directories:
+         duplicate scored runs             two or more runs that can be scored for one row that decides
+         no scored run                     no run that can be scored for a row that decides
+         unreadable run beside a pass      a run that cannot be read, or not used for its row, beside a row that passes
+       C2 and C4: the last line also says if the result may not be posted yet (A5)
 """
 import argparse
 import glob
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -251,21 +255,58 @@ class Run:
         return float((max(self.speed[19], W0) / max(self.speed[9], W0)) ** 0.1)
 
 
-# the four lines: each yields (deciding?, name, values, outcome) ----------------------------------------------------------
-def c1(runs, get):
-    for key in ordered("C1", runs, [("off", "on", 0.65, 0.0, -40.0, 0.3125, None)]):
-        run = get(key)
+def required(case):
+    """The set-ups that the line needs. C2 (-4 m/s only) and C4: the run at each step length; both must pass, C2: R 23, C4: G2."""
+    c = CASES[case]
+    if case == "C1":
+        return [("off", "on", 0.65, 0.0, -40.0, 0.3125, None)]
+    if case == "C3":
+        return [("D", x, low, g, 0.0, 110.0, seed) for low in c["lower"] for g in c["g"] for seed in c["seed"] for x in ("on", "off")]
+    return [("D", "on", c["lower"][0], c["g"][0], c["wind"][0], dt, c["seed"][0]) for dt in c["steps"]]
+
+
+def claims_of(case, runs):
+    """{required set-up: [(directory, run or why it is not used)]}. Runs of other set-ups, and C2 to C4's other arms and step
+    lengths, are other rows and no duplicates. C1 has one row: every run in RUNS is for it, unless its files show that the
+    closure is off (R 21)."""
+    if case == "C1":
+        return {required(case)[0]: [q for k in ordered(case, runs, required(case)) for q in runs.get(k, []) if isinstance(q[1], str) or k[1] != "off"]}
+    return {k: runs.get(k, []) for k in required(case)}
+
+
+def usable(claims, key):
+    """The candidates of a row: its runs that can be scored. A damaged or refused run is none."""
+    return [(name, run) for name, run in claims.get(key, []) if isinstance(run, Run)]
+
+
+# the four lines: each yields (decides, name, values, outcome). decides: SETTLES, or DECIDES if the row alone cannot make the
+# line NOT PASSED because it has more than one candidate or is not the rule's set-up, or False -------------------------------
+DECIDES, SETTLES = 1, 2
+
+
+def tag(name, among):
+    """Names the directory where a row has more than one run."""
+    return f" [{name}]" if len(among) > 1 else ""
+
+
+def reported(run):
+    return "reported" + (", TEST ONLY" if run.test_only else "") + (f"; {run.blocked()}" if run.blocked() else "")
+
+
+def c1(runs, get, claims):
+    scored = required("C1")[0]
+    for key, name, run in [(k, *q) for k in ordered("C1", runs, [scored]) for q in get(k)]:
+        label = name_of(key) + (tag(name, claims[scored]) if (name, run) in claims[scored] else tag(name, get(key)))
         if isinstance(run, str):
-            yield True, name_of(key), "-", run
+            yield DECIDES, label, "-", run
             continue
         p = run.peak(slice(N // 2 - 16, N // 2 + 16))  # R 21: the 32 middle layers
         out = run.blocked() or ("PASS" if p < 0.35 else "PARTIAL" if p <= 1.75 else "FAIL")  # A2
-        # R 21: scored with the closure on. A second run is only reported if its files show that the closure is off; any other
-        # one keeps deciding, so that a pass cannot hide it
-        decides = key[1] != "off"
+        # R 21: scored with the closure on. A run is only reported if its files show that the closure is off
+        decides = key[1] != "off" and (SETTLES if key == scored and len(usable(claims, scored)) == 1 else DECIDES)
         if not decides:
-            out = "reported" + (", TEST ONLY" if run.test_only else "") + (f"; {run.blocked()}" if run.blocked() else "")
-        yield decides, name_of(key), f"peak |T - 348 K| {p!r} K; gate {GATE} m/s, read back", out  # A3
+            out = reported(run)
+        yield decides, label, f"peak |T - 348 K| {p!r} K; gate {GATE} m/s, read back", out  # A3
 
 
 def limit(case, run):
@@ -274,40 +315,37 @@ def limit(case, run):
     return f"peak |T - 348 K| {p!r} K", run.blocked() or ("PASS" if p < KELVIN[case] else "FAIL")
 
 
-def both_steps(case, closure="on"):
-    """C2 (-4 m/s only) and C4: the run at each step length. Both must pass, C2: R 23, C4: G2."""
-    c = CASES[case]
-    return [("D", closure, c["lower"][0], c["g"][0], c["wind"][0], dt, c["seed"][0]) for dt in c["steps"]]
-
-
-def c2_c4(case, runs, get):
-    decide = both_steps(case)
-    for key in ordered(case, runs, decide):
-        run = get(key)
+def c2_c4(case, runs, get, claims):
+    decide = required(case)
+    for key, name, run in [(k, *q) for k in ordered(case, runs, decide) for q in get(k)]:
         text, out = ("-", run) if isinstance(run, str) else limit(case, run)
         if key not in decide and not isinstance(run, str):
-            out = "reported" + (", TEST ONLY" if run.test_only else "") + (f"; {run.blocked()}" if run.blocked() else "")
-        yield key in decide, name_of(key), text, out
+            out = reported(run)
+        decides = key in decide and (SETTLES if len(usable(claims, key)) == 1 else DECIDES)
+        yield decides, name_of(key) + tag(name, get(key)), text, out
 
 
-def c3(runs, get):
-    c = CASES["C3"]
-    decide = [("D", x, low, g, 0.0, 110.0, seed) for low in c["lower"] for g in c["g"] for seed in c["seed"] for x in ("on", "off")]
-    for key in ordered("C3", runs, decide):
-        run = get(key)
+def c3(runs, get, claims):
+    decide = required("C3")
+    for key, name, run in [(k, *q) for k in ordered("C3", runs, decide) for q in get(k)]:
         if isinstance(run, str):
             if key not in decide:  # not in the comparisons below
-                yield False, name_of(key), "-", run
+                yield False, name_of(key) + tag(name, get(key)), "-", run
         else:  # R 25: max |w| after every step is reported for both arms
             text = f"peak |T - 348 K| {run.peak()!r} K; max |w| after each step [m/s]: {[float(q) for q in run.speed]}"
-            yield False, name_of(key), text, "reported" + (", TEST ONLY" if run.test_only else "") + (f"; {run.blocked()}" if run.blocked() else "")
+            yield False, name_of(key) + tag(name, get(key)), text, reported(run)
     for rule in "DPB":
         for key in [(rule, *k[1:]) for k in decide if k[1] == "on"]:
             pair = key, (rule, "off", *key[2:])
             if rule != "D" and not any(k in runs for k in pair):
                 continue
-            text, out = compare(*map(get, pair))
-            yield rule == "D", name_of(key) + " against closure off", text, out if rule == "D" else f"reported; {out}"
+            decides = rule == "D" and (SETTLES if all(len(usable(claims, k)) == 1 for k in pair) else DECIDES)
+            for (a, on), (b, off) in itertools.product(*map(get, pair)):  # every run of the pair, so that none is hidden
+                text, out = compare(on, off)
+                yield decides, name_of(key) + tag(a, get(pair[0])) + " against closure off" + tag(b, get(pair[1])), text, out if rule == "D" else f"reported; {out}"
+
+
+OTHER_BUILD = "BAD INPUT: the two arms come from different builds (DR 18)"
 
 
 def compare(on, off):
@@ -315,7 +353,7 @@ def compare(on, off):
     if isinstance(on, str) or isinstance(off, str):
         return "-", on if isinstance(on, str) else off
     if on.libs != off.libs:
-        return "-", "BAD INPUT: the two arms come from different builds (DR 18)"
+        return "-", OTHER_BUILD
     text = [f"peak on {on.peak()!r} K, off {off.peak()!r} K"]
     if not on.early and not off.early:
         g_on, g_off, tail = on.growth(), off.growth(), on.speed[14:20]
@@ -342,13 +380,31 @@ def ordered(case, runs, decide):
     return decide + sorted((k for k in runs if k not in decide), key=lambda k: ("DPB".find(k[0]) % 4, str(k)))
 
 
-def verdict(outs):
-    """The line from its deciding rows. A row that is certainly no pass settles it; otherwise all rows must be known."""
-    if all(q == "PASS" for q in outs):
-        return 0, "PASSED"
-    if any(q.startswith(("FAIL", "PARTIAL", "MARKED", "NO PASS", "not scorable", "FLOORS")) for q in outs):
+def verdict(rows):
+    """The line from its deciding rows. A row with one candidate that is certainly no pass settles it; otherwise all must pass."""
+    if any(d == SETTLES and out.startswith(("FAIL", "PARTIAL", "MARKED", "NO PASS", "not scorable", "FLOORS")) for d, _, _, out in rows):
         return 1, "NOT PASSED"
+    if all(d == SETTLES and out == "PASS" for d, _, _, out in rows if d):
+        return 0, "PASSED"
     return 2, "NO VERDICT"
+
+
+def why_none(claims, unread, rows):
+    """The cases of a line without a verdict, each with its set-ups and directories. unread: directories that cannot be read."""
+    twice, none, beside = [], [], list(unread)
+    for key, among in claims.items():
+        good, bad = usable(claims, key), [(name, run) for name, run in among if isinstance(run, str)]
+        if len(good) > 1:
+            twice.append(f"{name_of(key)}: {', '.join(name for name, _ in good)}")
+        if not any(run.key == key for _, run in good):
+            none.append(name_of(key) + (f" (not usable: {', '.join(f'{name}, {run}' for name, run in bad)})" if bad else ""))
+        else:
+            beside += [f"{name} ({run})" for name, run in bad if name not in unread]
+    # C3: both runs are there, but they cannot be compared
+    none += [f"{name}: {out}" for d, name, _, out in rows if d and out.startswith(OTHER_BUILD)]
+    if not any(d and out == "PASS" for d, _, _, out in rows):
+        beside = []
+    return "; ".join(f"{case}: {'; '.join(q)}" for case, q in (("duplicate scored runs", twice), ("no scored run", none), ("unreadable run beside a pass", beside)) if q)
 
 
 def main():
@@ -361,7 +417,7 @@ def main():
         p.error(f"the scored commit is {SCORED} (A4)")
     print(f"{args.case} | prototype {args.prototype} | score.py SHA-256 {sha256(os.path.abspath(__file__))}")
     # A5: each deciding run has its closure-off run beside it
-    beside = both_steps(args.case, "off") if args.case in ("C2", "C4") else []
+    beside = [(k[0], "off", *k[2:]) for k in required(args.case)] if args.case in ("C2", "C4") else []
     runs, files, unread = {}, [], []  # unread: directories that could not be read; none may stand beside a pass
     for path in sorted(q for q in glob.glob(os.path.join(args.runs, "*")) if os.path.isdir(q) or not os.path.exists(q)):
         name = os.path.basename(path)
@@ -389,15 +445,14 @@ def main():
             run = f"BAD INPUT: {type(err).__name__}: {err}"
             if key not in beside:  # A5: the verdict stays, the last line says NOT TO BE POSTED
                 unread.append(name)
-        if key in runs:  # no choice between two runs, and no rerun in place of a run (R 51)
-            run = "BAD INPUT: more than one run of this set-up"
-        runs[key] = run
-    if len({json.dumps(r.libs, sort_keys=True) for r in runs.values() if isinstance(r, Run)}) > 1:
+        runs.setdefault(key, []).append((name, run))  # no choice between two runs, and no rerun in place of a run (R 51)
+    every = [r for q in runs.values() for _, r in q if isinstance(r, Run)]
+    if len({json.dumps(r.libs, sort_keys=True) for r in every}) > 1:
         print("  the runs come from more than one build of the prototype (libraries_sha256 differ)")
-    for q in sorted({r.contacts_run for r in runs.values() if isinstance(r, Run)}):
+    for q in sorted({r.contacts_run for r in every}):
         print(f"  not checked here, compare by hand with the agreed contact driver run.py: SHA-256 {q}")
-    get = lambda key: runs.get(key, "MISSING")
-    rows = list({"C1": lambda: c1(runs, get), "C2": lambda: c2_c4("C2", runs, get), "C3": lambda: c3(runs, get), "C4": lambda: c2_c4("C4", runs, get)}[args.case]())
+    get, claims = lambda key: runs.get(key, [("", "MISSING")]), claims_of(args.case, runs)
+    rows = list({"C1": c1, "C3": c3}.get(args.case, lambda *q: c2_c4(args.case, *q))(runs, get, claims))
     print("files read and floors (R 51):", *files, sep="\n")
     print("decides | run | values | outcome")
     for deciding, name, text, out in rows:
@@ -405,13 +460,15 @@ def main():
     for case, text in ADDED.items():
         if case == args.case:
             print(f"added reading, not rule text: {text}")
-    alone = [name_of(k) for k in beside if isinstance(get(k), str)]
+    alone = [name_of(k) + (" (more than one run)" if len(get(k)) > 1 else "") for k in beside if len(get(k)) > 1 or isinstance(get(k)[0][1], str)]
     outs = [out for deciding, _, _, out in rows if deciding]
-    code, text = verdict(outs)
+    code, text = verdict(rows)
     if code == 0 and unread:
         code, text = 2, "NO VERDICT"
-    partial = "".join(f" ({t.split(';')[0]}, in the band 0.35-1.75 K: PARTIAL is not a pass)" for _, _, t, out in rows if out == "PARTIAL")  # R 21
-    print(f"{args.case}: {text}{partial}, {outs.count('PASS')} of {len(outs)} deciding rows pass"
+    note = f" ({why_none(claims, unread, rows)})" if code == 2 else ""
+    if code == 1:  # R 21
+        note = "".join(f" ({t.split(';')[0]}, in the band 0.35-1.75 K: PARTIAL is not a pass)" for _, _, t, out in rows if out == "PARTIAL")
+    print(f"{args.case}: {text}{note}, {outs.count('PASS')} of {len(outs)} deciding rows pass"
           + (f"; NOT TO BE POSTED (A5), closure-off run missing or its files not usable: {'; '.join(alone)}" if alone else "")
           + (f"; could not be read: {', '.join(unread)}" if unread else ""))
     return code

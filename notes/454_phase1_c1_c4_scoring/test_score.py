@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -104,6 +105,10 @@ def score(root, case, prototype=SHA):
     return r.returncode, [q.split(" | ")[-1] for q in r.stdout.splitlines() if q.startswith("yes | ")], r.stdout
 
 
+def last(text):
+    return text.splitlines()[-1]
+
+
 def drop(name):
     return lambda a, meta, deck: a.pop(name)
 
@@ -181,7 +186,8 @@ def test_c1_limits_at_the_edges(tmp_path):
     for edge, below, above in ((0.35, "PASS", "PARTIAL"), (1.75, "PARTIAL", "FAIL")):
         for peak, want in ((np.nextafter(edge, 0), below), (edge, "PARTIAL"), (np.nextafter(edge, 9), above)):
             run = SimpleNamespace(peak=lambda cells, p=float(peak): p, blocked=lambda: "")
-            assert [(row[0], row[3]) for row in module.c1({key: run}, lambda k: run)] == [(True, want)], peak
+            one = [("run", run)]
+            assert [(bool(row[0]), row[3]) for row in module.c1({key: one}, lambda k: one, {key: one})] == [(True, want)], peak
         # from files: the nearest saved temperatures below, at and above 348 K + edge
         top = 348.0 + edge
         for saved in (np.nextafter(top, 0), top, np.nextafter(top, 999)):
@@ -212,22 +218,27 @@ def test_c1_closure_off_run_is_only_reported(tmp_path, value, out, code):
 
 
 def test_c1_second_run_cannot_make_a_pass(tmp_path):
-    """No scored run: no pass. A second run that has the closure on, or whose files do not show that it is off, keeps deciding."""
+    """No scored run: no pass. A second run that has the closure on is a second candidate; one that is refused blocks a pass."""
     fake(tmp_path / "none", "C1", closure="off")
     assert score(tmp_path / "none", "C1")[:2] == (2, ["MISSING"])
-    fake(tmp_path / "twice", "C1")
-    fake(tmp_path / "twice", "C1", name="again", temp=at(176, 9.0))
-    assert score(tmp_path / "twice", "C1")[:2] == (2, ["BAD INPUT: more than one run of this set-up"])
     for value, outs in ((0.0, ["PASS", "FAIL"]), (9.0, ["FAIL", "PASS"])):
         fake(tmp_path / str(value), "C1", temp=at(176, value))
-        fake(tmp_path / str(value), "C1", temp=at(176, 9.0 - value), **OTHER)
-        assert score(tmp_path / str(value), "C1")[:2] == (1, outs)
-    fake(tmp_path / "wind", "C1")
-    fake(tmp_path / "wind", "C1", wind=-4.0, temp=at(176, 9.0))
-    assert score(tmp_path / "wind", "C1")[:2] == (2, ["PASS", "BAD INPUT: not a set-up of the rule"])
-    fake(tmp_path / "label", "C1")  # recorded as closure off, but the deck that was used has it on
-    fake(tmp_path / "label", "C1", temp=at(176, 9.0), name="off", edit=lambda a, meta, deck: meta["settings"].update(closure="off"))
-    assert score(tmp_path / "label", "C1")[:2] == (2, ["PASS", "BAD INPUT: the deck has another closure setting"])
+        fake(tmp_path / str(value), "C1", temp=at(176, 9.0 - value), name="other", **OTHER)
+        code, now, text = score(tmp_path / str(value), "C1")
+        assert (code, now) == (2, outs) and "NO VERDICT (duplicate scored runs: " in last(text) and ", other)" in last(text)
+    # a run of another set-up is not the scored run, whatever it gives
+    fake(tmp_path / "only", "C1", temp=at(176, 9.0), **OTHER)
+    code, now, text = score(tmp_path / "only", "C1")
+    assert (code, now) == (2, ["MISSING", "FAIL"]) and "NO VERDICT (no scored run: rule off, closure on" in last(text)
+    label = lambda a, meta, deck: meta["settings"].update(closure="off")  # recorded as closure off, but its deck has it on
+    for name, kw, why in (("wind", {"wind": -4.0}, "not a set-up of the rule"), ("label", {"edit": label}, "the deck has another closure setting")):
+        for value, code, out in ((0.0, 2, "PASS"), (9.0, 1, "FAIL")):
+            root = tmp_path / name / str(value)
+            fake(root, "C1", temp=at(176, value))
+            fake(root, "C1", temp=at(176, 9.0), name="second", **kw)
+            got = score(root, "C1")
+            assert got[:2] == (code, [out, f"BAD INPUT: {why}"])
+            assert (f"NO VERDICT (unreadable run beside a pass: second (BAD INPUT: {why}))" in last(got[2])) == (code == 2), last(got[2])
 
 
 @pytest.mark.parametrize("gate", [0.0, 0.02, None])
@@ -296,6 +307,12 @@ def test_closure_off_run_must_be_there_to_post(tmp_path, case):
     assert last() == f"{case}: PASSED, 2 of 2 deciding rows pass"
     os.remove(os.path.join(path, "run.npz"))
     assert "NOT TO BE POSTED" in last() and "dt 110 s" in last()
+    for file in os.listdir(path):
+        os.remove(os.path.join(path, file))
+    os.rmdir(path)
+    for name in ("one", "two"):  # not scored, so no duplicate scored runs; but it is not clear which one is to be shown
+        fake(tmp_path, case, name, closure="off", dt=110.0)
+    assert f"{case}: PASSED" in last() and "NOT TO BE POSTED" in last() and "(more than one run)" in last()
 
 
 # C3 ------------------------------------------------------------------------------------------------------------------
@@ -608,7 +625,7 @@ def test_unreadable_run_blocks_a_pass(tmp_path, case):
         os.remove(meta) if broken is None else text_file(meta, broken)
         code, now, text = score(tmp_path, case)
         assert code == 2 and now == outs and "PASSED" not in text and "second: BAD INPUT, meta.json" in text, broken
-        assert text.splitlines()[-1] == good.replace("PASSED", "NO VERDICT") + "; could not be read: second"
+        assert last(text) == good.replace("PASSED", "NO VERDICT (unreadable run beside a pass: second)") + "; could not be read: second"
     os.rmdir(tmp_path / "second")
     os.symlink(tmp_path / "gone", tmp_path / "second")  # a link that leads nowhere
     assert score(tmp_path, case)[0] == 2
@@ -663,10 +680,140 @@ def test_deck_and_driver_hashes(tmp_path, case):
     assert (out, code) == ("PASS", 0) and "compare by hand with the agreed contact driver run.py: SHA-256 " + "0" * 64 in text
 
 
-def test_two_runs_of_one_set_up(tmp_path):
-    fake(tmp_path, "C1")
-    fake(tmp_path, "C1", name="again")
-    assert score(tmp_path, "C1")[:2] == (2, ["BAD INPUT: more than one run of this set-up"])
+# the three cases of NO VERDICT -----------------------------------------------------------------------------------------
+BAD9 = {"C1": at(190, 9.0), "C2": at(190, 9.0), "C3": at(9, 9.0), "C4": at(190, 9.0)}  # a failing peak
+GOOD = {"C1": None, "C2": None, "C3": at(9, 0.5), "C4": None}
+
+
+def first_run(root, case, name="", bad=False, **kw):
+    """A run of the first row that decides: fake()'s own set-up. In C3 with c3()'s values."""
+    more = {"speed": GROW(1.1)} if case == "C3" else {}
+    return fake(root, case, name, **{"temp": (BAD9 if bad else GOOD)[case], **more, **kw})
+
+
+def line(root, case, bad=False):
+    """The runs of a line, closure-off runs included; with bad, the first row that decides fails."""
+    if case == "C3":
+        c3(root, on={"temp": BAD9[case]} if bad else {})
+    else:
+        first_run(root, case, bad=bad)
+        for closure, dt in {"C1": []}.get(case, [("on", 110.0), ("off", 27.5), ("off", 110.0)]):
+            fake(root, case, closure=closure, dt=dt)
+
+
+def table(text, start="yes | "):
+    return [q for q in text.splitlines() if q.startswith(start)]
+
+
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("one, two", [(False, False), (True, True), (False, True), (True, False)])
+def test_duplicate_scored_runs(tmp_path, case, one, two):
+    """Two runs that can be scored for one row: NO VERDICT, exit 2, whatever they give; both rows are printed with their values."""
+    line(tmp_path, case, bad=one)
+    name = os.path.basename(first_run(tmp_path / "other place", case))
+    shutil.rmtree(tmp_path / "other place")
+    before = len(table(score(tmp_path, case)[2]))
+    first_run(tmp_path, case, name="again", bad=two)
+    code, outs, text = score(tmp_path, case)
+    assert code == 2 and "NOT PASSED" not in text and f"{case}: PASSED" not in text
+    assert f"{case}: NO VERDICT (duplicate scored runs: " in last(text) and "again" in last(text) and name in last(text)
+    assert "no scored run" not in text and "unreadable run" not in text
+    rows = table(text)
+    assert len(rows) == before + 1
+    for folder, bad in ((name, one), ("again", two)):
+        mine = [q for q in rows if f"[{folder}]" in q]
+        assert len(mine) == 1 and mine[0].endswith("| FAIL" if bad else "| PASS"), folder
+
+
+@pytest.mark.parametrize("arm", ["on", "off"])
+def test_c3_duplicate_in_either_arm(tmp_path, arm):
+    c3(tmp_path)
+    fake(tmp_path, "C3", name="again", closure=arm, temp=at(9, 9.0), speed=GROW(1.1))
+    code, _, text = score(tmp_path, "C3")
+    assert code == 2 and f"NO VERDICT (duplicate scored runs: rule D, closure {arm}, 0.8/0.05, g -10" in last(text) and "13 deciding rows" in last(text)
+
+
+@pytest.mark.parametrize("case", ("C2", "C3", "C4"))
+def test_the_runs_that_a_line_needs_are_no_duplicates(tmp_path, case):
+    """Arms, step lengths, contacts, gravities, seeds and face rules are other rows. Two reported runs do not touch the verdict."""
+    line(tmp_path, case)
+    for rule in "PB":
+        for closure in ("on", "off"):
+            fake(tmp_path, case, rule=rule, closure=closure)
+    fake(tmp_path, case, rule="P", name="again")
+    if case == "C2":
+        fake(tmp_path, case, wind=-40.0)
+        fake(tmp_path, case, wind=-40.0, dt=110.0)
+    code, outs, text = score(tmp_path, case)
+    assert code == 0 and set(outs) == {"PASS"} and f"{case}: PASSED, " in last(text) and "[again]" in text
+
+
+@pytest.mark.parametrize("case", ("C2", "C3", "C4"))
+def test_another_row_that_fails_settles_the_line(tmp_path, case):
+    """A row with one candidate that fails: NOT PASSED, whichever of two runs of another row is taken."""
+    line(tmp_path, case, bad=True)
+    kw = {"lower": 0.9, "temp": at(9, 0.5), "speed": GROW(1.1)} if case == "C3" else {"dt": 110.0}
+    fake(tmp_path, case, name="again", **kw)
+    code, outs, text = score(tmp_path, case)
+    assert code == 1 and "FAIL" in outs and f"{case}: NOT PASSED" in last(text) and "[again]" in text
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_no_scored_run(tmp_path, case):
+    """No run for a row that decides: NO VERDICT, exit 2, and the row is named; also if RUNS is empty or the only run is refused."""
+    os.makedirs(tmp_path / "empty")
+    code, outs, text = score(tmp_path / "empty", case)
+    assert code == 2 and set(outs) == {"MISSING"} and f"{case}: NO VERDICT (no scored run: " in last(text)
+    line(tmp_path / "gone", case)
+    shutil.rmtree(tmp_path / "gone" / os.path.basename(first_run(tmp_path / "name", case)))
+    code, outs, text = score(tmp_path / "gone", case)
+    assert code == 2 and outs.count("MISSING") == 1 and "NO VERDICT (no scored run: " in last(text) and "duplicate" not in text and "unreadable run" not in text
+    first_run(tmp_path / "gone", case, name="refused", edit=put("settings", "full", False))
+    code, outs, text = score(tmp_path / "gone", case)
+    assert code == 2 and "(not usable: refused, BAD INPUT: not a full-length run))" in last(text)
+
+
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("file", ["run.npz", "deck-used.yaml", "meta.json"])
+def test_second_run_that_cannot_be_read(tmp_path, case, file):
+    """It is no candidate: beside a pass NO VERDICT, exit 2; beside the only candidate, which fails, NOT PASSED, exit 1."""
+    for bad in (False, True):
+        root = tmp_path / str(bad)
+        line(root, case, bad=bad)
+        os.remove(os.path.join(first_run(root, case, name="again"), file))
+        code, outs, text = score(root, case)
+        assert code == (1 if bad else 2) and ("FAIL" in outs) == bad and last(text).endswith("could not be read: again")
+        assert f"{case}: NOT PASSED" in last(text) if bad else f"{case}: NO VERDICT (unreadable run beside a pass: again), " in last(text)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_second_run_that_is_refused(tmp_path, case):
+    """Its files can be read, but contradict its record or are not those of the rule's run: treated as one that cannot be read."""
+    for bad in (False, True):
+        root = tmp_path / str(bad)
+        line(root, case, bad=bad)
+        first_run(root, case, name="again", edit=put("meta", "deck_used", {"deck-used.yaml": "0"}))
+        code, outs, text = score(root, case)
+        assert code == (1 if bad else 2) and "BAD INPUT: deck-used.yaml is not the recorded one" in outs
+        assert ("NO VERDICT (unreadable run beside a pass: again (BAD INPUT: deck-used.yaml is not the recorded one))" in last(text)) != bad
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_all_cases_that_apply_are_named(tmp_path, case):
+    line(tmp_path, case)
+    first_run(tmp_path, case, name="again")
+    text_file(tmp_path / "cut" / "meta.json", "{")
+    if case in ("C2", "C4"):  # and one step length without a run
+        shutil.rmtree([os.path.join(tmp_path, q) for q in os.listdir(tmp_path) if "-on-" in q and "110.0" in q][0])
+    code, _, text = score(tmp_path, case)
+    assert code == 2 and "NO VERDICT (duplicate scored runs: " in last(text) and "; unreadable run beside a pass: cut)" in last(text)
+    assert ("; no scored run: " in last(text)) == (case in ("C2", "C4"))
+
+
+def test_c3_arms_from_two_builds_have_no_verdict(tmp_path):
+    c3(tmp_path, on={"edit": put("package", "libraries_sha256", {"lib/x.so": "other"})})
+    code, _, text = score(tmp_path, "C3")
+    assert code == 2 and "NO VERDICT (no scored run: " in last(text) and "the two arms come from different builds" in last(text)
 
 
 # with snapy: made-up columns of 64 cells, never a case ----------------------------------------------------------------------
