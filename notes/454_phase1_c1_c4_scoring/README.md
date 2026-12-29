@@ -82,7 +82,7 @@ In `deck-used.yaml` itself only these are checked: filter, #454 key, face rule, 
 
 **A floor is exempt under F3 only with a complete record.** It marks the run if its own row in `floor_steps` says "not recorded" (-1) or has no size, if the initial mass or pressure x volume is not positive and finite, or if it was counted without an amount above zero. A zero is accepted only where a step's input shows again what the step before ended with (R 60). Face floors have no run total (R 56), so their amounts and the initial totals are not used.
 
-**A directory that cannot be read blocks a pass** (422-448, 466-467). If `meta.json` cannot be read, the script cannot tell which run it is. The same holds for a reported run whose arrays or deck cannot be read. Closure-off runs under A5 keep A5's treatment: the verdict stays and the line is NOT TO BE POSTED. RUNS must therefore hold run directories only; one without a `meta.json` also blocks a pass.
+**A directory that cannot be read blocks a pass** (422-447, 465-466). If `meta.json` cannot be read, the script cannot tell which run it is. The same holds for a reported run whose arrays or deck cannot be read, the closure-off runs of A5 included. RUNS must therefore hold run directories only; one without a `meta.json` also blocks a pass.
 
 ## Agreed answers
 
@@ -91,10 +91,10 @@ Agreed by Sihe, Xinyue and Jiheng in the #454 thread. The rule file is not chang
 | | Where | Answer | `score.py` | Test |
 |---|---|---|---|---|
 | A1 | R 23, "within 8 km" | A layer centred exactly 8 km from the window's centre is in the window (this happens at 27.5 s, after steps 25 and 75) | 251 | `test_c2_layer_at_exactly_8_km_counts` |
-| A2 | R 21 | A C1 run that is rejected or ends early is NOT PASSED, whatever its peak; it is never PARTIAL. Answer 2 applies to rejected or early-ended runs only. A full-length C1 run with a peak in 0.35-1.75 K prints PARTIAL under rule line 21, and the line is NOT PASSED. | 238-239, 304; printed 469-471 | `test_c1_early_end_does_not_pass`, `test_c1_partial_prints_peak_and_band`, `test_c1_partial_only_for_a_full_length_run` |
+| A2 | R 21 | A C1 run that is rejected or ends early is NOT PASSED, whatever its peak; it is never PARTIAL. Answer 2 applies to rejected or early-ended runs only. A full-length C1 run with a peak in 0.35-1.75 K prints PARTIAL under rule line 21, and the line is NOT PASSED. | 238-239, 304; printed 468-470 | `test_c1_early_end_does_not_pass`, `test_c1_partial_prints_peak_and_band`, `test_c1_partial_only_for_a_full_length_run` |
 | A3 | R 11 | C1's gate is the default, 0.01 m/s. `run_c1.py` leaves the key out, reads the value back from the loaded options and saves it as `consistent_temperature_umin` in `meta.json` | 40, 117-119; `run_c1.py` 81-83, 90, 170 | `test_c1_gate`, `test_driver_reads_the_gate_back`, `test_driver_smoke_is_bitwise_the_shipped_test` |
 | A4 | DR 23 | The scored commit is `f3ced0af4fbdfe593174af89bb7ae1f2b8123c47`. `aa1c538a1d41b20fee32dccfce22d96be6c023c1` is used only for the deck load check (`run_c1.py --load-only`) | 39, 115, 416-417 | `test_scored_commit` |
-| A5 | R 23, 27, "reported alongside", "in the same table" | A C2 or C4 result is posted only together with the closure-off run (rule D) of each deciding run. If one is missing, there more than once or its files cannot be used, the last line says NOT TO BE POSTED and names it. The verdict and the exit code stay | 420, 446, 463, 472 | `test_closure_off_run_must_be_there_to_post` |
+| A5 | R 23, 27, "reported alongside", "in the same table" | A C2 or C4 result is posted only together with the closure-off run (rule D) of each deciding run. If one is missing, there more than once or its files cannot be used, the last line says NOT TO BE POSTED and names it. The verdict and the exit code stay, unless the closure-off run is there but cannot be read: beside a pass that is NO VERDICT (exit 2), as for any other run | 420, 462, 471; 446 | `test_closure_off_run_must_be_there_to_post`, `test_closure_off_run_that_cannot_be_read_blocks_a_pass` |
 | A6 | R 21 to 27 | A value that is not finite in the saved state (`temperature`, `u`, `w`) after an accepted step means the line is not passed. If C3's closure-off arm is rejected: "not scorable, closure-off arm rejected at step n". A run is unusable only if a file is missing or damaged | 170-174, 236-237, 372-373; rejected arm 370-371 | `test_not_finite_does_not_pass`, `test_c3`, `test_missing_and_broken_files` |
 
 A6 concerns the deciding runs. A closure-off run of C2 or C4 and the 40 m/s runs are reported with what happened to them and decide nothing (R 23, 27). A run that is intact but not a run of the rule (another build, another deck, a filter that is on) is still refused as BAD INPUT.
@@ -105,8 +105,8 @@ A6 concerns the deciding runs. A closure-off run of C2 or C4 and the 40 m/s runs
 
 | | Kind | Reading | `score.py` | Test |
 |---|---|---|---|---|
-| G1 | **Added reading of R 25, not rule text** | C3: max \|w\| is taken over the whole column. R 25 says "whole column" only for the peak | 168; printed 57, 460-462 | `test_c3_speed_is_over_the_whole_column` |
-| G2 | **Added reading of R 27, not rule text** | C4: the limit must hold at both step lengths | 265, 387; printed 58, 460-462 | `test_c4_both_step_lengths` |
+| G1 | **Added reading of R 25, not rule text** | C3: max \|w\| is taken over the whole column. R 25 says "whole column" only for the peak | 168; printed 57, 459-461 | `test_c3_speed_is_over_the_whole_column` |
+| G2 | **Added reading of R 27, not rule text** | C4: the limit must hold at both step lengths | 265, 387; printed 58, 459-461 | `test_c4_both_step_lengths` |
 | G3a | R 51, 60 | A floor replaced a value that is not finite in an accepted step: the run is "marked" and the case is not passed | 172-173, 187, 234-235, 364-367 | `test_floored_not_finite_is_marked` |
 | G3b | with A6 | C3's closure-off arm has a value that is not finite after an accepted step without a floor: "not scorable, closure-off arm not finite at step n". "Without a floor" means that no floor that marks acted in that step | 170-174, 368-369 | `test_c3_closure_off_arm_not_finite` |
 

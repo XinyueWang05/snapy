@@ -443,8 +443,7 @@ def main():
             run = f"BAD INPUT: {err}"
         except Exception as err:  # a file that is missing or cannot be read
             run = f"BAD INPUT: {type(err).__name__}: {err}"
-            if key not in beside:  # A5: the verdict stays, the last line says NOT TO BE POSTED
-                unread.append(name)
+            unread.append(name)
         runs.setdefault(key, []).append((name, run))  # no choice between two runs, and no rerun in place of a run (R 51)
     every = [r for q in runs.values() for _, r in q if isinstance(r, Run)]
     if len({json.dumps(r.libs, sort_keys=True) for r in every}) > 1:

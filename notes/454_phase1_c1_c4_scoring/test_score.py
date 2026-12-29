@@ -305,8 +305,8 @@ def test_closure_off_run_must_be_there_to_post(tmp_path, case):
     assert "NOT TO BE POSTED" in last() and "dt 27.5 s" not in last() and "dt 110 s" in last()
     path = fake(tmp_path, case, closure="off", dt=110.0, taken=3)  # rejected: it is there and reported
     assert last() == f"{case}: PASSED, 2 of 2 deciding rows pass"
-    os.remove(os.path.join(path, "run.npz"))
-    assert "NOT TO BE POSTED" in last() and "dt 110 s" in last()
+    os.remove(os.path.join(path, "run.npz"))  # there, but it cannot be read: no verdict
+    assert f"{case}: NO VERDICT (unreadable run beside a pass: " in last() and "NOT TO BE POSTED" in last() and "dt 110 s" in last()
     for file in os.listdir(path):
         os.remove(os.path.join(path, file))
     os.rmdir(path)
@@ -646,7 +646,7 @@ def test_unreadable_run_does_not_hide_a_failure(tmp_path, case):
 
 @pytest.mark.parametrize("case, run", [("C2", {"wind": -40.0}), ("C2", {"rule": "P"}), ("C3", {"rule": "B"}), ("C4", {"rule": "off", "closure": "off"})])
 def test_reported_run_that_cannot_be_read_blocks_a_pass(tmp_path, case, run):
-    """The same for a run that decides nothing, when its arrays or its deck cannot be read. A5's closure-off runs: see there."""
+    """The same for a run that decides nothing, when its arrays or its deck cannot be read."""
     passing(tmp_path, case)
     path = fake(tmp_path, case, **run)
     if case == "C3":  # reported in pairs
@@ -658,6 +658,24 @@ def test_reported_run_that_cannot_be_read_blocks_a_pass(tmp_path, case, run):
         os.remove(file) if text is None else text_file(file, text)
         code, outs, text = score(tmp_path, case)
         assert code == 2 and set(outs) == {"PASS"} and f"{case}: NO VERDICT" in text and text.splitlines()[-1].endswith(f"could not be read: {name}")
+
+
+@pytest.mark.parametrize("case", ["C2", "C4"])
+@pytest.mark.parametrize("file, content", [("run.npz", None), ("run.npz", "not an archive"), ("deck-used.yaml", None)])
+def test_closure_off_run_that_cannot_be_read_blocks_a_pass(tmp_path, case, file, content):
+    """No exception for A5's closure-off runs: NO VERDICT, exit 2, beside a pass; a failure stays NOT PASSED, exit 1."""
+    for bad in (False, True):
+        root = tmp_path / str(bad)
+        fake(root, case, temp=at(190, 9.0 * bad))
+        for closure, dt in (("on", 110.0), ("off", 27.5), ("off", 110.0)):
+            path = fake(root, case, closure=closure, dt=dt)
+        assert score(root, case)[0] == bad
+        file_path, name = os.path.join(path, file), os.path.basename(path)
+        os.remove(file_path) if content is None else text_file(file_path, content)
+        code, outs, text = score(root, case)
+        assert code == (1 if bad else 2) and outs == ["FAIL" if bad else "PASS", "PASS"]
+        assert f"{case}: " + ("NOT PASSED" if bad else f"NO VERDICT (unreadable run beside a pass: {name})") in last(text)
+        assert "NOT TO BE POSTED" in last(text) and last(text).endswith(f"could not be read: {name}")
 
 
 def test_c3_shows_a_run_that_is_not_of_the_rule(tmp_path):
