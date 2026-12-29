@@ -442,6 +442,24 @@ def misplaced(meta, case):
     return meta.get("deck_sha256") == DECKS[case] and not smoke
 
 
+def mistyped(s, case):
+    """The first of the eight fields that say which run this is with a value of a type that the drivers never write, or ''.
+    They write a null only for the seed of C1 and C2, which have no noise."""
+    for k in ("case", "rule", "closure", "lower", "g", "wind", "dt", "seed"):
+        v = s.get(k, "")
+        number = isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < math.inf
+        if k in ("case", "rule", "closure"):
+            good, want = isinstance(v, str), "a string"
+        elif k == "seed":
+            none = CASES[case]["seed"] == [None]
+            good, want = isinstance(v, int) and number or none and v is None, "an integer" + " or null" * none
+        else:
+            good, want = number, "a finite number"
+        if k in s and not good:  # a field that is not there: see key_of()
+            return f"{k} is {json.dumps(v)[:40]}, not {want}"
+    return ""
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("case", choices=CASES)
@@ -455,17 +473,22 @@ def main():
     beside = [(k[0], "off", *k[2:]) for k in required(args.case)] if args.case in ("C2", "C4") else []
     runs, files, unread = {}, [], {}  # unread: {directory that could not be read or is refused: why refused, or ''}; none may stand beside a pass
     elsewhere = []  # runs with this case's deck whose record names another case: named, but they change nothing
+    untyped = {}  # those of unread that are refused for a field of the wrong type; they have no row
     for path in sorted(q for q in glob.glob(os.path.join(args.runs, "*")) if os.path.isdir(q) or not os.path.exists(q)):
         name = os.path.basename(path)
         try:
             with open(os.path.join(path, "meta.json")) as f:
                 meta = json.load(f)
-            if not isinstance(meta["settings"]["case"], str):
-                raise ValueError("no case")
-            if meta["settings"]["case"] != args.case:
+            why = mistyped(meta["settings"], args.case)
+            if isinstance(meta["settings"]["case"], str) and meta["settings"]["case"] != args.case:
+                meta["settings"]["case"].encode()  # text that cannot be printed is no name: the record is damaged
                 print(f"  {name}: case {meta['settings']['case']}, not read")
                 if misplaced(meta, args.case):
                     elsewhere.append(f"{name} (case {meta['settings']['case']})")
+                continue
+            if why:
+                print(f"  {name}: BAD INPUT, {why}")
+                unread[name] = untyped[name] = f"BAD INPUT: {why}"
                 continue
             why = unshown(path, meta["settings"])
             need(not why, f"closure state not shown: {why}")
@@ -513,12 +536,15 @@ def main():
     note = f" ({why_none(claims, unread, rows, off_twice)})" if code == 2 else ""
     if code == 1:  # R 21
         note = "".join(f" ({t.split(';')[0]}, in the band 0.35-1.75 K: PARTIAL is not a pass)" for _, _, t, out in rows if out == "PARTIAL")
+    refused = [q for q in (f"{name} ({why})" for name, why in untyped.items()) if q not in note]
     print(f"{args.case}: {text}{note}, {outs.count('PASS')} of {len(outs)} deciding rows pass"
           + (f"; NOT TO BE POSTED (A5), closure-off run missing or its files not usable: {'; '.join(alone)}" if alone else "")
           + (f"; could not be read: {', '.join(cut)}" if cut else "")
+          + (f"; refused: {', '.join(refused)}" if refused else "")
           + (f"; not read, recorded as another case but with {args.case}'s deck: {', '.join(elsewhere)}" if elsewhere else ""))
     return code
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")  # a record may hold text that cannot be printed
     sys.exit(main())

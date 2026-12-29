@@ -1,9 +1,10 @@
 """Tests of score.py on made-up numbers only. No file here comes from a run of a case.
 
-usage: python -m pytest -q test_score.py          (the last four tests need snapy and are skipped without it)
+usage: python -m pytest -q test_score.py          (the tests that call driver() need snapy and are skipped without it)
 """
 import hashlib
 import importlib.util
+import itertools
 import json
 import os
 import shutil
@@ -275,8 +276,8 @@ UNSHOWN = {
     "deck: vertical null": lambda a, meta, deck: deck["dynamics"]["reconstruct"].update(vertical=None),
     "deck: no reconstruct": lambda a, meta, deck: deck["dynamics"].pop("reconstruct"),
     "deck: no dynamics": lambda a, meta, deck: deck.pop("dynamics"),
-    "record: missing": record(DROP), "record: null": record(None), "record: empty": record(""), "record: unknown": record("unknown"),
-    "record: unknown, deck: key missing": both(record("unknown"), deck_key(DROP)), "record: null, deck: key missing": both(record(None), deck_key(DROP)),
+    "record: missing": record(DROP), "record: empty": record(""), "record: unknown": record("unknown"),
+    "record: unknown, deck: key missing": both(record("unknown"), deck_key(DROP)),
     "both missing": both(record(DROP), deck_key(DROP)), "record: off, deck: key null": both(record("off"), deck_key(None)),
     "record: off, deck: no vertical": both(record("off"), lambda a, meta, deck: deck["dynamics"]["reconstruct"].pop("vertical"))}
 
@@ -694,8 +695,8 @@ def test_unreadable_run_blocks_a_pass(tmp_path, case):
     code, outs, text = score(tmp_path, case)
     good = text.splitlines()[-1]
     assert code == 0 and f"{case}: PASSED" in good
-    meta, settings = tmp_path / "second" / "meta.json", {"case": case, "rule": "D", "closure": "on", "lower": "x", "g": 0, "wind": 0, "dt": 1, "seed": None}
-    for broken in ("{", "", "[]", "{}", '{"settings": {"case": null}}', json.dumps({"settings": settings}), None):
+    meta = tmp_path / "second" / "meta.json"
+    for broken in ("{", "", "[]", "{}", "null", "5", '"text"', '{"settings": null}', '{"settings": []}', '{"settings": "case"}', '{"settings": {}}', None):
         os.remove(meta) if broken is None else text_file(meta, broken)
         code, now, text = score(tmp_path, case)
         assert code == 2 and now == outs and "PASSED" not in text and "second: BAD INPUT, meta.json" in text, broken
@@ -845,18 +846,108 @@ def test_mislabelled_run_beside_a_failure_stays_not_passed(tmp_path, case, field
     assert code == before[0] == 1 and outs == before[1] and last(text) == last(before[2]) and last(text).startswith(f"{case}: NOT PASSED, ")
 
 
+NAN, INF = float("nan"), float("inf")
+WRONG = {**{k: [None, 5, True, ["D"], {"a": 1}] for k in ("case", "rule", "closure")},
+         **{k: [None, "text", True, False, [0.0], {"a": 1}, NAN, INF, -INF] for k in ("lower", "g", "wind", "dt")},
+         "seed": [None, "1", True, 1.0, [1], {"a": 1}, NAN]}
+
+
+def rewrite(path, edit):
+    """Changes the record of a run that is there. edit(settings, meta)"""
+    with open(os.path.join(path, "meta.json")) as f:
+        meta = json.load(f)
+    edit(meta["settings"], meta)
+    with open(os.path.join(path, "meta.json"), "w") as f:
+        json.dump(meta, f)
+
+
 @pytest.mark.parametrize("case", CASES)
-def test_run_recorded_without_a_rule(tmp_path, case):
-    """A record with rule null is refused like the others; the script does not stop on it."""
+@pytest.mark.parametrize("field", WRONG)
+def test_field_that_is_null_or_of_the_wrong_type(tmp_path, case, field):
+    """A failing run that decides, with a record that cannot say which run it is: refused, with the folder and the reason in the last line."""
     for bad in (False, True):
         root = tmp_path / str(bad)
         line(root, case, bad=bad)
-        good = last(score(root, case)[2])
-        first_run(root, case, name="second", bad=True, edit=put("settings", "rule", None))
-        code, _, text = score(root, case)
-        assert code == (1 if bad else 2) and last(text).endswith("could not be read: second")
-        assert bad or last(text).startswith(f"{case}: NO VERDICT (unreadable run beside a pass: second), ")
-        assert not bad or last(text).startswith(f"{case}: NOT PASSED") and good.startswith(f"{case}: NOT PASSED")
+        code, outs, text = score(root, case)
+        good = last(text)
+        assert code == bad
+        path = first_run(root, case, name="second", bad=True)
+        with open(os.path.join(path, "meta.json")) as f:
+            own = json.load(f)["settings"][field]
+        for value in WRONG[field] + ([str(own)] if field in ("lower", "g", "wind", "dt") else []):
+            if field == "seed" and value is None and case in ("C1", "C2"):
+                continue  # what the drivers write
+            rewrite(path, lambda s, meta: s.update({field: value}))
+            code, now, text = score(root, case)
+            why = f"second (BAD INPUT: {field} is {json.dumps(value)}, not "
+            assert (code, now) == (1 if bad else 2, outs) and last(text).count("second") == 1, value
+            assert last(text).startswith(good + "; refused: " + why if bad else f"{case}: NO VERDICT (unreadable run beside a pass: {why}"), value
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_case_of_the_wrong_type_is_refused_whatever_else_the_record_says(tmp_path, case):
+    """Also with another deck hash and with the marks of a smoke run. An unknown name that is a string is another case, as before."""
+    line(tmp_path, case)
+    good = last(score(tmp_path, case)[2])
+    path = first_run(tmp_path, case, name="second", bad=True)
+    for value in (None, 5, ["SMOKE"]):
+        for deck in (None, "0" * 64):
+            def edit(s, meta):
+                s.update(case=value, full=False)
+                meta["deck_sha256"] = deck or meta["deck_sha256"]
+            rewrite(path, edit)
+            code, _, text = score(tmp_path, case)
+            assert code == 2 and f"beside a pass: second (BAD INPUT: case is {json.dumps(value)}, not a string))" in last(text)
+    rewrite(path, lambda s, meta: s.update(case="XX"))
+    code, _, text = score(tmp_path, case)
+    assert code == 0 and last(text) == good and "second: case XX, not read" in text
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_only_run_with_a_field_of_the_wrong_type(tmp_path, case):
+    """No scored run; the run is named all the same. False is not 0 and True is not 1."""
+    for field, value in (("rule", None), {"C1": ("g", False), "C2": ("g", False), "C3": ("wind", False), "C4": ("seed", True)}[case]):
+        root = tmp_path / field
+        first_run(root, case, name="only", edit=put("settings", field, value))
+        code, outs, text = score(root, case)
+        assert code == 2 and set(outs) == {"MISSING"} and f"{case}: NO VERDICT (no scored run: " in last(text)
+        assert f"; refused: only (BAD INPUT: {field} is {json.dumps(value)}, not " in last(text)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_record_with_a_field_missing_or_text_that_cannot_be_printed(tmp_path, case):
+    """Neither stops the script: beside a pass NO VERDICT, and the last line names the folder."""
+    line(tmp_path, case)
+    for field in WRONG:
+        path = first_run(tmp_path, case, name="second", bad=True, edit=lambda a, meta, deck: meta["settings"].pop(field))
+        code, _, text = score(tmp_path, case)
+        assert code == 2 and f"{case}: NO VERDICT (unreadable run beside a pass: second), " in last(text), field
+        shutil.rmtree(path)
+    for where, key in (("settings", "rule"), ("settings", "closure"), ("settings", "case"), ("meta", "ended"), ("meta", "label"), ("package", "snapy")):
+        path = first_run(tmp_path, case, name="second", bad=True, edit=put(where, key, "\ud800"))
+        code, _, text = score(tmp_path, case)
+        assert code == 2 and f"{case}: NO VERDICT (unreadable run beside a pass: second" in last(text), key
+        shutil.rmtree(path)
+
+
+def test_whole_numbers_without_a_point_are_numbers(tmp_path):
+    fake(tmp_path, "C1", edit=lambda a, meta, deck: meta["settings"].update(g=0, wind=-40))
+    assert score(tmp_path, "C1")[:2] == (0, ["PASS"])
+
+
+def test_what_the_drivers_write_is_accepted():
+    """Every set-up that run.py lists for C2 to C4, and that of run_c1.py."""
+    m = driver()
+    spec = importlib.util.spec_from_file_location("score", os.path.join(HERE, "score.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    c1 = dict(case="C1", rule="off", closure="on", g=0.0, seed=None, **m.RULE)  # metadata() of run_c1.py
+    assert module.mistyped(json.loads(json.dumps(c1)), "C1") == ""
+    for case in ("C2", "C3", "C4"):
+        c = m.contacts.CASES[case]
+        for lower, g, wind, dt, seed in itertools.product(*(c[k] for k in ("lower", "g", "wind", "dt", "seed"))):
+            s = dict(case=case, rule="D", closure="on", lower=lower, g=g, wind=wind, dt=dt, seed=seed)
+            assert module.mistyped(json.loads(json.dumps(s)), case) == "", s
 
 
 @pytest.mark.parametrize("case", CASES)
