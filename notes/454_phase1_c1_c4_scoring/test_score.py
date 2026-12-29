@@ -241,6 +241,79 @@ def test_c1_second_run_cannot_make_a_pass(tmp_path):
             assert (f"NO VERDICT (unreadable run beside a pass: second (BAD INPUT: {why}))" in last(got[2])) == (code == 2), last(got[2])
 
 
+@pytest.mark.parametrize("rule", ["D", "P", "B"])
+def test_c1_second_closure_on_run_with_a_face_rule_that_passes(tmp_path, rule):
+    """Sihe's first test: beside a passing scored run, a second run with the closure on and face rule D that passes too."""
+    scored = os.path.basename(fake(tmp_path, "C1"))
+    assert score(tmp_path, "C1")[:2] == (0, ["PASS"])
+    fake(tmp_path, "C1", name="second", rule=rule)
+    code, outs, text = score(tmp_path, "C1")
+    assert (code, outs) == (2, ["PASS", "PASS"])
+    assert last(text) == ("C1: NO VERDICT (duplicate scored runs: rule off, closure on, 0.65/0.05, g 0, u -40 m/s, dt 0.3125 s: "
+                          f"{scored}, second), 2 of 2 deciding rows pass")
+
+
+def record(value):  # what meta.json says of the closure; DROP: nothing
+    return lambda a, meta, deck: meta["settings"].pop("closure") if value is DROP else meta["settings"].update(closure=value)
+
+
+def deck_key(value):
+    def edit(a, meta, deck):
+        vert = deck["dynamics"]["reconstruct"]["vertical"]
+        vert.pop("consistent-temperature", None) if value is DROP else vert.update({"consistent-temperature": value})
+    return edit
+
+
+def both(*edits):
+    return lambda *q: [e(*q) for e in edits]
+
+
+DROP = object()
+UNSHOWN = {
+    "deck: key missing": deck_key(DROP), "deck: key null": deck_key(None), "deck: key not true or false": deck_key("unknown"),
+    "deck: no vertical": lambda a, meta, deck: deck["dynamics"]["reconstruct"].pop("vertical"),
+    "deck: vertical null": lambda a, meta, deck: deck["dynamics"]["reconstruct"].update(vertical=None),
+    "deck: no reconstruct": lambda a, meta, deck: deck["dynamics"].pop("reconstruct"),
+    "deck: no dynamics": lambda a, meta, deck: deck.pop("dynamics"),
+    "record: missing": record(DROP), "record: null": record(None), "record: empty": record(""), "record: unknown": record("unknown"),
+    "record: unknown, deck: key missing": both(record("unknown"), deck_key(DROP)), "record: null, deck: key missing": both(record(None), deck_key(DROP)),
+    "both missing": both(record(DROP), deck_key(DROP)), "record: off, deck: key null": both(record("off"), deck_key(None)),
+    "record: off, deck: no vertical": both(record("off"), lambda a, meta, deck: deck["dynamics"]["reconstruct"].pop("vertical"))}
+
+
+@pytest.mark.parametrize("rule", ["off", "D"])
+@pytest.mark.parametrize("how", UNSHOWN)
+def test_c1_second_run_that_does_not_show_its_closure_state(tmp_path, how, rule):
+    """Sihe's second test: an otherwise readable second run whose files do not show if the closure is on. It has no row that decides."""
+    for value, code, out in ((0.0, 2, "PASS"), (9.0, 1, "FAIL")):
+        root = tmp_path / out
+        fake(root, "C1", temp=at(176, value))
+        assert score(root, "C1")[:2] == (value > 0, [out])
+        fake(root, "C1", name="second", rule=rule, edit=UNSHOWN[how])
+        got = score(root, "C1")
+        assert got[:2] == (code, [out]) and "  second: BAD INPUT, closure state not shown: " in got[2] and len(table(got[2])) == 1
+        assert last(got[2]) == ("C1: NO VERDICT (unreadable run beside a pass: second), 1 of 1 deciding rows pass; could not be read: second" if code == 2
+                                else "C1: NOT PASSED, 0 of 1 deciding rows pass; could not be read: second")
+
+
+@pytest.mark.parametrize("how", UNSHOWN)
+def test_c1_only_run_does_not_show_its_closure_state(tmp_path, how):
+    fake(tmp_path, "C1", name="only", edit=UNSHOWN[how])
+    code, outs, text = score(tmp_path, "C1")
+    assert (code, outs) == (2, ["MISSING"]) and "C1: NO VERDICT (no scored run: " in last(text) and last(text).endswith("could not be read: only")
+
+
+@pytest.mark.parametrize("case", ["C2", "C3", "C4"])
+@pytest.mark.parametrize("how", ["deck: key missing", "record: unknown"])
+def test_run_that_does_not_show_its_closure_state_blocks_a_pass(tmp_path, case, how):
+    """C2 to C4: it cannot be told which run it is, as with a meta.json that cannot be read."""
+    line(tmp_path, case)
+    outs = score(tmp_path, case)[1]
+    fake(tmp_path, case, name="second", rule="P", edit=UNSHOWN[how])
+    code, now, text = score(tmp_path, case)
+    assert (code, now) == (2, outs) and f"{case}: NO VERDICT (unreadable run beside a pass: second), " in last(text)
+
+
 @pytest.mark.parametrize("gate", [0.0, 0.02, None])
 def test_c1_gate(tmp_path, gate):
     """A3: the value read back is the default; a record without it or with another value is not used."""

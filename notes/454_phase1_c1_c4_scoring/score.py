@@ -89,6 +89,25 @@ def key_of(s):
     return s["rule"], s["closure"], s["lower"], s["g"], s["wind"], s["dt"], s["seed"]
 
 
+def unshown(path, s):
+    """Why the files do not show if the closure is on, or ''. The drivers leave the deck's key out when it is off, so a deck
+    without the key shows that only together with a record that says off."""
+    if s.get("closure") not in ("on", "off"):
+        return f"meta.json has closure {s.get('closure')!r}"
+    try:
+        with open(os.path.join(path, "deck-used.yaml")) as f:
+            at = yaml.safe_load(f)
+    except (OSError, ValueError, yaml.YAMLError):
+        return ""  # a damaged file: Run says so
+    for k in ("dynamics", "reconstruct", "vertical"):
+        at = at.get(k) if isinstance(at, dict) else None
+    if not isinstance(at, dict):
+        return "deck-used.yaml has no dynamics/reconstruct/vertical"
+    if "consistent-temperature" not in at:
+        return "" if s["closure"] == "off" else "meta.json says on, deck-used.yaml has no consistent-temperature"
+    return "" if isinstance(at["consistent-temperature"], bool) else f"deck-used.yaml has consistent-temperature {at['consistent-temperature']!r}"
+
+
 def name_of(key):
     rule, closure, lower, g, wind, dt, seed = key
     arm = "main (key off)" if (rule, closure) == ("off", "off") else f"rule {rule}, closure {closure}"
@@ -429,8 +448,14 @@ def main():
             if meta["settings"]["case"] != args.case:
                 print(f"  {name}: case {meta['settings']['case']}, not read")
                 continue
+            why = unshown(path, meta["settings"])
+            need(not why, f"closure state not shown: {why}")
             key = key_of(meta["settings"])
             hash(key), name_of(key)
+        except Bad as err:  # nor can it be told here; so it has no row and is not used for one
+            print(f"  {name}: BAD INPUT, {err}")
+            unread.append(name)
+            continue
         except Exception as err:  # it cannot be told which run this is
             print(f"  {name}: BAD INPUT, meta.json: {type(err).__name__}: {err}")
             unread.append(name)
