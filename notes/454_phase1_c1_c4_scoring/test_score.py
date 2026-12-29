@@ -806,18 +806,80 @@ def test_closure_off_run_that_is_missing_keeps_the_verdict(tmp_path, case):
 
 @pytest.mark.parametrize("case", ["C2", "C4"])
 def test_other_reported_runs_twice_or_refused_do_not_touch_the_verdict(tmp_path, case):
+    """Intact ones do not. A refused one blocks a pass: its record cannot be trusted to say which run it is."""
     line(tmp_path, case)
-    for name, kw in (("p1", {"rule": "P"}), ("p2", {"rule": "P"}), ("m1", {"rule": "off"}), ("m2", {"rule": "off"}),
-                     ("bad", {"rule": "B", "edit": put("settings", "full", False)})):
+    for name, kw in (("p1", {"rule": "P"}), ("p2", {"rule": "P"}), ("m1", {"rule": "off"}), ("m2", {"rule": "off"})):
         fake(tmp_path, case, name, closure="off", **kw)
     assert score(tmp_path, case)[0] == 0
+    fake(tmp_path, case, "bad", closure="off", rule="B", edit=put("settings", "full", False))
+    code, _, text = score(tmp_path, case)
+    assert code == 2 and last(text) == f"{case}: NO VERDICT (unreadable run beside a pass: bad (BAD INPUT: not a full-length run)), 2 of 2 deciding rows pass"
+
+
+ARM, SETUP = "the deck is another arm", "not a set-up of the rule"
+MISLABEL = [  # each passed beside a pass before. A record that says another row that decides was blocked already
+    ("C2", "rule", "P", ARM), ("C2", "rule", "B", ARM), ("C2", "wind", -40.0, "the start has another wind or noise"), ("C2", "dt", 55.0, SETUP), ("C2", "g", -10.0, SETUP),
+    ("C3", "rule", "P", ARM), ("C3", "rule", "B", ARM), ("C3", "wind", -40.0, SETUP), ("C3", "dt", 27.5, SETUP), ("C3", "g", 0.0, SETUP),
+    ("C4", "rule", "P", ARM), ("C4", "rule", "B", ARM), ("C4", "wind", -40.0, SETUP), ("C4", "dt", 55.0, SETUP), ("C4", "g", 0.0, SETUP)]
+
+
+@pytest.mark.parametrize("case, field, value, why", MISLABEL)
+def test_mislabelled_run_that_decides_blocks_a_pass(tmp_path, case, field, value, why):
+    """The files of a failing run that decides, with a record that says a run which is only reported, or none of the rule."""
+    line(tmp_path, case)
+    code, outs, text = score(tmp_path, case)
+    good = last(text)
+    assert code == 0 and set(outs) == {"PASS"}
+    first_run(tmp_path, case, name="second", bad=True, edit=put("settings", field, value))
+    code, now, text = score(tmp_path, case)
+    assert (code, now) == (2, outs)
+    assert last(text) == good.replace("PASSED", f"NO VERDICT (unreadable run beside a pass: second (BAD INPUT: {why}))")
+
+
+@pytest.mark.parametrize("case, field, value, why", MISLABEL)
+def test_mislabelled_run_beside_a_failure_stays_not_passed(tmp_path, case, field, value, why):
+    line(tmp_path, case, bad=True)
+    before = score(tmp_path, case)
+    first_run(tmp_path, case, name="second", bad=True, edit=put("settings", field, value))
+    code, outs, text = score(tmp_path, case)
+    assert code == before[0] == 1 and outs == before[1] and last(text) == last(before[2]) and last(text).startswith(f"{case}: NOT PASSED, ")
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_run_recorded_without_a_rule(tmp_path, case):
+    """A record with rule null is refused like the others; the script does not stop on it."""
+    for bad in (False, True):
+        root = tmp_path / str(bad)
+        line(root, case, bad=bad)
+        good = last(score(root, case)[2])
+        first_run(root, case, name="second", bad=True, edit=put("settings", "rule", None))
+        code, _, text = score(root, case)
+        assert code == (1 if bad else 2) and last(text).endswith("could not be read: second")
+        assert bad or last(text).startswith(f"{case}: NO VERDICT (unreadable run beside a pass: second), ")
+        assert not bad or last(text).startswith(f"{case}: NOT PASSED") and good.startswith(f"{case}: NOT PASSED")
+
+
+@pytest.mark.parametrize("case", ("C2", "C3", "C4"))
+def test_no_directory_is_named_twice(tmp_path, case):
+    """A row without a scored run names the runs that are not used for it; they are not named again as beside a pass."""
+    line(tmp_path, case)
+    name = os.path.basename(first_run(tmp_path / "other place", case))
+    shutil.rmtree(tmp_path / "other place")
+    shutil.rmtree(tmp_path / name)
+    first_run(tmp_path, case, name="refused", edit=put("settings", "full", False))
+    text_file(os.path.join(first_run(tmp_path, case, name="cut"), "run.npz"), "not an archive")  # the error does not show the path
+    first_run(tmp_path, case, name="mislabelled", edit=put("settings", "rule", "P"))
+    code, _, text = score(tmp_path, case)
+    message = last(text).split(" deciding rows pass")[0]
+    assert code == 2 and "no scored run: " in message and message.count("refused") == message.count("cut") == message.count("mislabelled") == 1
+    assert "unreadable run beside a pass: mislabelled (BAD INPUT: the deck is another arm))" in message
 
 
 def test_c3_shows_a_run_that_is_not_of_the_rule(tmp_path):
     c3(tmp_path)
     fake(tmp_path, "C3", wind=5.0)
     code, _, text = score(tmp_path, "C3")
-    assert code == 0 and "no | rule D, closure on, 0.8/0.05, g -10, u 5 m/s, dt 110 s, seed 1 | - | BAD INPUT: not a set-up of the rule" in text
+    assert code == 2 and "no | rule D, closure on, 0.8/0.05, g -10, u 5 m/s, dt 110 s, seed 1 | - | BAD INPUT: not a set-up of the rule" in text
 
 
 @pytest.mark.parametrize("case", CASES)

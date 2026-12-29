@@ -16,7 +16,7 @@ exit:  0 the line passes, 1 it does not pass, 2 NO VERDICT: neither of the two, 
        The last line names each case that applies, with the directories:
          duplicate scored runs             two or more runs that can be scored for one row that decides
          no scored run                     no run that can be scored for a row that decides
-         unreadable run beside a pass      a run that cannot be read, or not used for its row, beside a row that passes
+         unreadable run beside a pass      a run that cannot be read or is refused, whatever row its record claims, beside a row that passes
          duplicate closure-off runs        C2 and C4: two or more closure-off runs that can be used beside one deciding run
        C2 and C4: the last line also says if the result may not be posted yet (A5)
 """
@@ -397,7 +397,7 @@ def compare(on, off):
 
 
 def ordered(case, runs, decide):
-    return decide + sorted((k for k in runs if k not in decide), key=lambda k: ("DPB".find(k[0]) % 4, str(k)))
+    return decide + sorted((k for k in runs if k not in decide), key=lambda k: ("DPB".find(str(k[0])) % 4, str(k)))
 
 
 def verdict(rows):
@@ -410,26 +410,25 @@ def verdict(rows):
 
 
 def closure_off(runs, beside):
-    """A5's closure-off runs, C2 and C4: ([directory and why it is refused], [set-up: directories, if more than one can be used])."""
+    """A5's closure-off runs, C2 and C4: [set-up: directories, if more than one can be used]."""
     among = {k: runs.get(k, []) for k in beside}
-    refused = [(name, run) for q in among.values() for name, run in q if isinstance(run, str)]
-    return refused, [f"{name_of(k)}: {', '.join(name for name, _ in usable(among, k))}" for k in among if len(usable(among, k)) > 1]
+    return [f"{name_of(k)}: {', '.join(name for name, _ in usable(among, k))}" for k in among if len(usable(among, k)) > 1]
 
 
-def why_none(claims, unread, rows, refused, off_twice):
-    """The cases of a line without a verdict, each with its set-ups and directories. unread: directories that cannot be read;
-    refused, off_twice: from closure_off()."""
-    twice, none, beside = [], [], unread + [f"{name} ({run})" for name, run in refused if name not in unread]
+def why_none(claims, unread, rows, off_twice):
+    """The cases of a line without a verdict, each with its set-ups and directories. unread: {directory that cannot be read or is
+    refused: why it is refused, or ''}; off_twice: from closure_off()."""
+    twice, none, named = [], [], set()  # named: with the row that has no scored run, so not a second time
     for key, among in claims.items():
         good, bad = usable(claims, key), [(name, run) for name, run in among if isinstance(run, str)]
         if len(good) > 1:
             twice.append(f"{name_of(key)}: {', '.join(name for name, _ in good)}")
         if not any(run.key == key for _, run in good):
             none.append(name_of(key) + (f" (not usable: {', '.join(f'{name}, {run}' for name, run in bad)})" if bad else ""))
-        else:
-            beside += [f"{name} ({run})" for name, run in bad if name not in unread]
+            named.update(name for name, _ in bad)
     # C3: both runs are there, but they cannot be compared
     none += [f"{name}: {out}" for d, name, _, out in rows if d and out.startswith(OTHER_BUILD)]
+    beside = [name + (f" ({why})" if why else "") for name, why in unread.items() if name not in named]
     if not any(d and out == "PASS" for d, _, _, out in rows):
         beside = []
     return "; ".join(f"{case}: {'; '.join(q)}" for case, q in (("duplicate scored runs", twice), ("no scored run", none), ("unreadable run beside a pass", beside),
@@ -447,7 +446,7 @@ def main():
     print(f"{args.case} | prototype {args.prototype} | score.py SHA-256 {sha256(os.path.abspath(__file__))}")
     # A5: each deciding run has its closure-off run beside it
     beside = [(k[0], "off", *k[2:]) for k in required(args.case)] if args.case in ("C2", "C4") else []
-    runs, files, unread = {}, [], []  # unread: directories that could not be read; none may stand beside a pass
+    runs, files, unread = {}, [], {}  # unread: {directory that could not be read or is refused: why refused, or ''}; none may stand beside a pass
     for path in sorted(q for q in glob.glob(os.path.join(args.runs, "*")) if os.path.isdir(q) or not os.path.exists(q)):
         name = os.path.basename(path)
         try:
@@ -464,21 +463,21 @@ def main():
             hash(key), name_of(key)
         except Bad as err:  # nor can it be told here; so it has no row and is not used for one
             print(f"  {name}: BAD INPUT, {err}")
-            unread.append(name)
+            unread[name] = ""
             continue
         except Exception as err:  # it cannot be told which run this is
             print(f"  {name}: BAD INPUT, meta.json: {type(err).__name__}: {err}")
-            unread.append(name)
+            unread[name] = ""
             continue
         try:
             run = Run(path, meta, args.case, args.prototype)
             files += [f"  {sha256(os.path.join(path, q))}  {name}/{q}" for q in ("meta.json", "deck-used.yaml", "run.npz")]
             files.append(f"    {name}: {run.taken} steps taken, {run.rejected} rejected; {run.ended}; {run.floor_text}")
         except Bad as err:
-            run = f"BAD INPUT: {err}"
+            run = unread[name] = f"BAD INPUT: {err}"  # whatever row its record claims: a refused run's record cannot be trusted
         except Exception as err:  # a file that is missing or cannot be read
             run = f"BAD INPUT: {type(err).__name__}: {err}"
-            unread.append(name)
+            unread[name] = ""
         runs.setdefault(key, []).append((name, run))  # no choice between two runs, and no rerun in place of a run (R 51)
     every = [r for q in runs.values() for _, r in q if isinstance(r, Run)]
     if len({json.dumps(r.libs, sort_keys=True) for r in every}) > 1:
@@ -497,15 +496,16 @@ def main():
     alone = [name_of(k) + (" (more than one run)" if len(get(k)) > 1 else "") for k in beside if len(get(k)) > 1 or isinstance(get(k)[0][1], str)]
     outs = [out for deciding, _, _, out in rows if deciding]
     code, text = verdict(rows)
-    off = closure_off(runs, beside)
-    if code == 0 and (unread or any(off)):
+    off_twice = closure_off(runs, beside)
+    if code == 0 and (unread or off_twice):
         code, text = 2, "NO VERDICT"
-    note = f" ({why_none(claims, unread, rows, *off)})" if code == 2 else ""
+    cut = [name for name, why in unread.items() if not why]
+    note = f" ({why_none(claims, unread, rows, off_twice)})" if code == 2 else ""
     if code == 1:  # R 21
         note = "".join(f" ({t.split(';')[0]}, in the band 0.35-1.75 K: PARTIAL is not a pass)" for _, _, t, out in rows if out == "PARTIAL")
     print(f"{args.case}: {text}{note}, {outs.count('PASS')} of {len(outs)} deciding rows pass"
           + (f"; NOT TO BE POSTED (A5), closure-off run missing or its files not usable: {'; '.join(alone)}" if alone else "")
-          + (f"; could not be read: {', '.join(unread)}" if unread else ""))
+          + (f"; could not be read: {', '.join(cut)}" if cut else ""))
     return code
 
 
