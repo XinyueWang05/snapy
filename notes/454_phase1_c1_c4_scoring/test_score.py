@@ -1,0 +1,389 @@
+"""Tests of score.py on made-up numbers only. No file here comes from a run of a case.
+
+usage: python -m pytest -q test_score.py          (the last three tests need snapy and are skipped without it)
+"""
+import hashlib
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+N, SHA = 384, "0123456789abcdef0123456789abcdef01234567"
+STEPS = {0.3125: 80, 27.5: 80, 110.0: 20}
+RULES = {"D": "donor", "P": "flux-recon", "B": "recon", "off": None}
+FLOORS = ("nan density temperature species species_roundoff w_density w_pressure w_species forcing dry_clamp "
+          "face_density face_pressure face_species species_clamp").split()
+
+
+def fake(root, case, name="", rule=None, closure="on", lower=None, g=None, wind=None, dt=None, seed=None, taken=None,
+         temp=None, speed=None, floor=(), change=None, edit=None):
+    """Writes a run with invented values. temp(t, z) - 348 and speed(step) are functions; floor: (row, state, floor, size)."""
+    base = {"C1": (0.65, 0.0, -40.0, 0.3125, None), "C2": (0.65, 0.0, -4.0, 27.5, None),
+            "C3": (0.8, -10.0, 0.0, 110.0, 1), "C4": (0.8, -10.0, -0.1, 27.5, 1)}[case]
+    given = (lower, g, wind, dt, seed)
+    lower, g, wind, dt, seed = (b if q is None else q for q, b in zip(given, base))
+    rule = rule or ("off" if case == "C1" else "D")
+    asked = STEPS[dt]
+    taken = asked if taken is None else taken
+    n = taken + (taken < asked)
+    z = (np.arange(N) + 0.5) * 500.0
+    step = np.arange(1, n + 1)
+    redo = (step > taken).astype(np.int64)
+    time = dt * np.minimum(step, taken).astype(float)
+    a = dict(step=step, attempt=np.ones(n, np.int64), dt=np.full(n, dt), time=time, redo=redo)
+    a["temperature"] = np.stack([348.0 + (temp(t, z) if temp else 0 * z) for t in time])[:, None, None]
+    w = np.zeros((n, 7, 1, 1, N))
+    w[:, 1, 0, 0, 7] = [-(speed(k) if speed else 1e-4) for k in step]
+    a["w"], start = w, np.zeros((7, 1, 1, N))
+    start[1], start[6] = wind, np.where(np.arange(N) < N // 2, lower, 0.05)
+    if seed:
+        start[1, 0, 0] += 5e-5 * np.cos(np.arange(N))
+    a["start_w"] = start
+    c, cells = np.zeros((n, 4, 14), np.int64), np.zeros((n, 14, 5))
+    amount, partial = np.zeros((n, 4, 14)), np.zeros((n, 3))
+    for row, state, kind, size in floor:  # one cell; scale 1, volume 1
+        i = FLOORS.index(kind)
+        c[row, state, i] += 1
+        amount[row, state, i] += size
+        cells[row, i, :3] += size
+        if kind in ("density", "species", "species_roundoff", "w_species"):
+            partial[row, :2] += size
+    ok = redo == 0
+    a.update(floor_counts=c, floor_steps=cells, floor_amounts=amount, floor_partial=partial, floor_reference=np.array([10.0, 20.0, 30.0]),
+             floor_totals=np.stack([c[ok].sum(0), c[~ok].sum(0)]))
+    deck = dict(geometry=dict(cells=dict(nx1=N), bounds=dict(x1min=0.0, x1max=192000.0)), forcing={"const-gravity": dict(grav1=g)},
+                dynamics={"face-event-counts": True, "reconstruct": dict(vertical={})}, integration={"implicit-scheme": 0 if case == "C1" else 1})
+    if closure == "on":
+        deck["dynamics"]["reconstruct"]["vertical"]["consistent-temperature"] = True
+    if RULES[rule]:
+        deck["integration"]["vic-net-flux"] = RULES[rule]
+        deck["dynamics"]["reconstruct"]["vertical"]["consistent-temperature-umin"] = 0.0
+    settings = dict(case=case, rule=rule, closure=closure, lower=lower, g=g, wind=wind, dt=dt, seed=seed, full=True, on_reject="stop",
+                    ends="hold", noise=5e-5, noise_kind="uniform")
+    meta = dict(settings=settings, steps_asked=asked, ended="all steps taken" if taken == asked else f"rejected at step {n}, attempt 1",
+                label="TEST ONLY" if rule != "off" and closure == "off" else "",
+                package=dict(snapy=f"9.9.9.dev1+g{SHA[:7]}", libraries_sha256={"lib/x.so": "made up"}))
+    if edit:
+        edit(a, meta, deck)
+    path = os.path.join(root, name or f"{case}-{rule}-{closure}-{lower}-{g}-{wind}-{dt}-{seed}")
+    os.makedirs(path)
+    with open(os.path.join(path, "deck-used.yaml"), "w") as f:
+        yaml.safe_dump(deck, f)
+    with open(os.path.join(path, "deck-used.yaml"), "rb") as f:
+        meta.setdefault("deck_used", {"deck-used.yaml": hashlib.sha256(f.read()).hexdigest()})
+    np.savez(os.path.join(path, "run.npz"), **a)
+    with open(os.path.join(path, "meta.json"), "w") as f:
+        json.dump(meta, f)
+    return path
+
+
+def score(root, case):
+    """(exit code, [outcome of each deciding row], text)"""
+    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "score.py"), case, str(root), "--prototype", SHA], capture_output=True, text=True)
+    assert "Traceback" not in r.stderr, r.stderr
+    return r.returncode, [q.split(" | ")[-1] for q in r.stdout.splitlines() if q.startswith("yes | ")], r.stdout
+
+
+def drop(name):
+    return lambda a, meta, deck: a.pop(name)
+
+
+def at(layer, value):  # one layer off by value, at all times
+    return lambda t, z: np.where(np.arange(N) == layer, value, 0.0)
+
+
+# C1 ------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("value, out, code", [(0.0, "PASS", 0), (0.34, "PASS", 0), (-0.36, "PARTIAL", 1), (1.74, "PARTIAL", 1), (-1.76, "FAIL", 1), (9.0, "FAIL", 1)])
+def test_c1_limits(tmp_path, value, out, code):
+    fake(tmp_path, "C1", temp=at(176, value))
+    assert score(tmp_path, "C1")[:2] == (code, [out])
+
+
+def test_c1_middle_layers(tmp_path):
+    for layer, out in ((175, "PASS"), (176, "FAIL"), (207, "FAIL"), (208, "PASS")):
+        fake(tmp_path / str(layer), "C1", temp=at(layer, 5.0))
+        assert score(tmp_path / str(layer), "C1")[1] == [out], layer
+
+
+def test_c1_one_bad_step_counts(tmp_path):
+    fake(tmp_path, "C1", temp=lambda t, z: np.full(N, 2.0 * (t == 0.3125 * 3)))
+    assert score(tmp_path, "C1")[1] == ["FAIL"]
+
+
+def test_c1_early_end_is_open(tmp_path):
+    fake(tmp_path, "C1", taken=5)
+    assert score(tmp_path, "C1")[:2] == (2, ["OPEN, rejected at step 6, attempt 1"])
+
+
+# C2 ------------------------------------------------------------------------------------------------------------------
+def c2(root, **first):
+    fake(root, "C2", **first)
+    fake(root, "C2", dt=110.0)
+
+
+def test_c2_pass_and_reported_runs(tmp_path):
+    c2(tmp_path)
+    fake(tmp_path, "C2", closure="off", temp=at(150, 50.0))
+    fake(tmp_path, "C2", wind=-40.0, taken=0)
+    fake(tmp_path, "C2", rule="P", temp=at(190, 50.0))
+    code, outs, text = score(tmp_path, "C2")
+    assert (code, outs) == (0, ["PASS", "PASS"]), text
+    assert "reported; NO PASS, rejected at step 1" in text and "reported, TEST ONLY" in text
+
+
+def test_c2_fail_and_both_steps_needed(tmp_path):
+    c2(tmp_path, temp=at(180, 1.0))  # not below 1 K
+    assert score(tmp_path, "C2")[:2] == (1, ["FAIL", "PASS"])
+    fake(tmp_path / "one", "C2")
+    assert score(tmp_path / "one", "C2")[:2] == (2, ["PASS", "MISSING"])
+
+
+def test_c2_window_moves(tmp_path):
+    inside = lambda t, z: np.where(abs(z - (96000 - 4 * t)) <= 8000, 0.0, 9.0)
+    c2(tmp_path, temp=inside)
+    assert score(tmp_path, "C2")[1] == ["PASS", "PASS"]
+    still = lambda t, z: np.where(abs(z - 96000) <= 8000, 0.0, 9.0)
+    c2(tmp_path / "still", temp=still)
+    assert score(tmp_path / "still", "C2")[1] == ["FAIL", "PASS"]
+
+
+def test_c2_edge_of_window_is_open(tmp_path):
+    edge = lambda t, z: np.where(abs(z - (96000 - 4 * t)) == 8000, 9.0, 0.0)
+    c2(tmp_path, temp=edge)
+    assert score(tmp_path, "C2")[:2] == (2, ["OPEN, the edge of the window decides", "PASS"])
+
+
+# C3 ------------------------------------------------------------------------------------------------------------------
+GROW = lambda rate: lambda k: 1e-3 * rate**k
+
+
+def c3(root, on={}, off={}):
+    """All 24 runs; the first case (0.8, -10, seed 1) takes the given values."""
+    for low in (0.8, 0.9):
+        for g in (-10.0, -1e-6):
+            for seed in (1, 2, 3):
+                first = (low, g, seed) == (0.8, -10.0, 1)
+                for arm, kw in (("on", on), ("off", off)):
+                    fake(root, "C3", closure=arm, lower=low, g=g, seed=seed, **({"temp": at(9, 0.5), "speed": GROW(1.1), **(kw if first else {})}))
+
+
+def first(outs):  # deciding rows: contact, gravity (-1e-6, -10), seed
+    assert len(outs) == 12 and all(q == "PASS" for i, q in enumerate(outs) if i != 3)
+    return outs[3]
+
+
+@pytest.mark.parametrize("on, off, out", [
+    ({}, {}, "PASS"),
+    ({"temp": at(9, 0.5049)}, {}, "PASS"), ({"temp": at(9, 0.5051)}, {}, "FAIL"),
+    ({"speed": GROW(1.110)}, {}, "PASS"), ({"speed": GROW(1.112)}, {}, "FAIL"),
+    # guard: below 1e-6 m/s after steps 15 to 20, and no larger after 20 than after 10
+    ({"speed": lambda k: 9e-7}, {"speed": lambda k: 1e-3 * 0.5**k}, "PASS"),
+    ({"speed": lambda k: 1.1e-6 if k == 15 else 9e-7}, {"speed": lambda k: 1e-3 * 0.5**k}, "FAIL"),
+    ({"speed": lambda k: 9e-7 if k > 10 else 8e-7}, {"speed": lambda k: 1e-3 * 0.5**k}, "FAIL"),
+    # w0 = 1e-9 is a lower limit: noise below it does not grow
+    ({"speed": lambda k: 1e-12 * 1.3**k}, {"speed": lambda k: 1e-12}, "PASS"),
+    # the guard does not excuse the peak
+    ({"speed": lambda k: 1e-8, "temp": at(9, 0.6)}, {}, "FAIL"),
+    ({"taken": 12}, {}, "NO PASS, closure-on arm rejected at step 13, attempt 1"),
+    ({}, {"taken": 12}, "NOT SCORABLE, closure-off arm rejected at step 13")])
+def test_c3(tmp_path, on, off, out):
+    c3(tmp_path, on, off)
+    code, outs, text = score(tmp_path, "C3")
+    assert first(outs) == out and code == (out != "PASS"), text
+
+
+def test_c3_floor_in_either_arm(tmp_path):
+    for arm in ("on", "off"):
+        c3(tmp_path / arm, **{arm: {"floor": [(4, 1, "w_pressure", 1e-3)]}})
+        assert first(score(tmp_path / arm, "C3")[1]) == f"MARKED (closure {arm})"
+
+
+# C4 ------------------------------------------------------------------------------------------------------------------
+def test_c4(tmp_path):
+    for name, layer, value, want in (("pass", 0, 0.99, (0, ["PASS", "PASS"])), ("fail", 383, -1.01, (1, ["FAIL", "PASS"]))):
+        fake(tmp_path / name, "C4", temp=at(layer, value))
+        fake(tmp_path / name, "C4", dt=110.0)
+        fake(tmp_path / name, "C4", closure="off", temp=at(5, 99.0))  # reported, does not decide
+        assert score(tmp_path / name, "C4")[:2] == want
+
+
+def test_c4_rejected_does_not_pass(tmp_path):
+    fake(tmp_path, "C4", taken=79)
+    fake(tmp_path, "C4", dt=110.0)
+    assert score(tmp_path, "C4")[:2] == (1, ["NO PASS, rejected at step 80, attempt 1", "PASS"])
+
+
+# floors and bad input, all four cases --------------------------------------------------------------------------------------
+def one(root, case, **kw):
+    """The case with one changed run; returns that run's outcome and the exit code."""
+    if case == "C3":
+        c3(root, on=kw)
+        code, outs, text = score(root, case)
+        return first(outs), code, text
+    fake(root, case, **kw)
+    if case != "C1":
+        fake(root, case, dt=110.0)
+    code, outs, text = score(root, case)
+    return outs[0], code, text
+
+
+CASES = ("C1", "C2", "C3", "C4")
+
+
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("floor, marked", [
+    ([(3, 1, "w_pressure", 1e-3)], True),  # stage 1 of an accepted step (R 51)
+    ([(3, 2, "face_density", 1e-3)], True),
+    ([(3, 3, "species_roundoff", 9e-14)], False),  # F3
+    ([(3, 1, "species_roundoff", 6e-14), (3, 2, "w_species", 6e-14)], True),  # one type, summed over the stages (R 54, 61)
+    ([(3, 1, "face_species", 6e-14), (3, 2, "w_species", 6e-14)], False),  # two types, not summed (R 61)
+    ([(3, 1, "dry_clamp", 1e-20)], True), ([(3, 1, "species_clamp", 1e-20)], True), ([(3, 0, "nan", 0.0)], True),  # never exempt (R 60)
+    ([(3, 3, "species", 5e-14), (4, 0, "species", 0.0)], False),  # shown again in the next input (R 60)
+    ([(4, 0, "species", 0.0)], True)])  # a size of zero with nothing before it is no size
+def test_floors(tmp_path, case, floor, marked):
+    out, code, text = one(tmp_path, case, floor=floor)
+    assert out.startswith("MARKED") == marked and code == marked and (marked or out == "PASS"), text
+
+
+def test_floor_run_total_and_no_scale(tmp_path):
+    def total(a, meta, deck):
+        a["floor_reference"][0] = 1e-3  # 5e-14 / 1e-3 is above 1e-13 x 80
+    def scale(a, meta, deck):
+        a["floor_partial"][3, 2] = 1  # a cell whose density is no scale (R 55)
+    for name, edit in (("total", total), ("scale", scale)):
+        assert one(tmp_path / name, "C1", floor=[(3, 3, "species", 5e-14)], edit=edit)[0] == "MARKED"
+
+
+def test_floor_in_rejected_attempt_does_not_mark(tmp_path):
+    out, _, text = one(tmp_path, "C4", taken=9, floor=[(9, 1, "density", 1.0)])
+    assert out == "NO PASS, rejected at step 10, attempt 1" and "in the rejected attempt: {'density': {'stage 1': 1}}" in text
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_floors_not_recorded(tmp_path, case):
+    def no_key(a, meta, deck):
+        del deck["dynamics"]["face-event-counts"]
+    for name, edit in (("array", drop("floor_counts")), ("key", no_key)):
+        out, code, _ = one(tmp_path / name, case, edit=edit)
+        assert out.startswith("FLOORS NOT RECORDED") and code == 1
+
+
+def put(where, key, value):
+    def edit(a, meta, deck):
+        {"meta": meta, "settings": meta["settings"], "package": meta["package"], "arrays": a, "dynamics": deck["dynamics"], "integration": deck["integration"]}[where][key] = value
+    return edit
+
+
+def nan(a, meta, deck):
+    a["temperature"][2, 0, 0, 200] = np.nan
+
+
+@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("edit, why", [
+    (drop("temperature"), "temperature is missing"), (drop("w"), "w is missing"), (nan, "not finite"),
+    (put("arrays", "temperature", np.zeros((3, 1, 1, N))), "shape"),
+    (put("arrays", "floor_totals", np.ones((2, 4, 14), np.int64)), "floor counts"),
+    (put("settings", "full", False), "not a full-length run"), (put("settings", "on_reject", "halve"), "Q5"),
+    (put("package", "snapy", "9.9.9+gfffffff"), "not a clean build"), (put("package", "snapy", f"9.9.9+g{SHA[:7]}.d20261228"), "not a clean build"),
+    (put("dynamics", "acoustic-filter", True), "R 16"), (put("integration", "vic-cancel-counterflow", True), "R 39"),
+    (put("meta", "deck_used", {"deck-used.yaml": "0"}), "not the recorded one"), (put("meta", "label", "TEST ONLY"), "label")])
+def test_bad_input(tmp_path, case, edit, why):
+    out, code, _ = one(tmp_path, case, edit=edit)
+    assert out.startswith("BAD INPUT") and why in out and code == 2
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_missing_and_broken_files(tmp_path, case):
+    assert score(tmp_path, case)[0] == 2  # no run at all
+    path = fake(tmp_path, case)
+    with open(os.path.join(path, "run.npz"), "wb") as f:
+        f.write(b"not an archive")
+    code, outs, text = score(tmp_path, case)
+    assert code == 2 and "BAD INPUT" in text
+    os.remove(os.path.join(path, "meta.json"))
+    assert score(tmp_path, case)[0] == 2
+
+
+def test_two_runs_of_one_set_up(tmp_path):
+    fake(tmp_path, "C1")
+    fake(tmp_path, "C1", name="again")
+    assert score(tmp_path, "C1")[:2] == (2, ["BAD INPUT: more than one run of this set-up"])
+
+
+# with snapy: made-up columns of 64 cells, never a case ----------------------------------------------------------------------
+def driver():
+    pytest.importorskip("snapy")
+    spec = importlib.util.spec_from_file_location("run_c1", os.path.join(HERE, "run_c1.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def layout(npz):
+    """Names, types and shapes, with the number of steps and of cells taken out."""
+    with np.load(npz) as f:
+        return {k: (f[k].dtype.str, tuple({len(f["redo"]): "K", 64: "N", 384: "N"}.get(n, n) for n in f[k].shape)) for k in f.files}
+
+
+def test_driver_smoke_is_bitwise_the_shipped_test(tmp_path):
+    """The driver's stepping equals run() of tests/test_consistent_temperature.py on the made-up column."""
+    m = driver()
+    r = subprocess.run([sys.executable, os.path.join(HERE, "run_c1.py"), "--smoke", "--other-build", "--out", str(tmp_path / "s")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    t, s = m.test_file(), m.SMOKE
+    cfg = m.deck(t, s)
+    del cfg["dynamics"]["face-event-counts"], cfg["dynamics"]["reconstruct"]["vertical"][t.KEY]
+    t.DECK, t.column = yaml.safe_dump(cfg), lambda n, uniform, g, w=m.start(t, s): w.clone()
+    u, _ = t.run("cpu", True, dt=s["dt"], steps=s["steps"], wind=s["wind"])
+    with np.load(tmp_path / "s" / "run.npz") as f:
+        assert np.array_equal(f["u"][-1, :, 0, 0], u[:, 0, 0, 3:-3].numpy()) and not np.array_equal(f["u"][-1], f["start_u"])
+        # the velocity that C3 reads belongs to the same state as u
+        assert np.allclose(f["w"][-1, 1], f["u"][-1, 1] / f["u"][-1, [0, 5, 6]].sum(0), rtol=1e-13, atol=0)
+    code, _, text = score(tmp_path, "C1")
+    assert code == 2 and "case SMOKE, not read" in text
+
+
+def test_saved_files_have_the_layout_the_tests_use(tmp_path):
+    """run.py and run_c1.py save what score.py reads, under the same names, types and shapes as fake()."""
+    m = driver()
+    assert subprocess.run([sys.executable, os.path.join(HERE, "run_c1.py"), "--smoke", "--other-build", "--out", str(tmp_path / "c1")]).returncode == 0
+    contacts = os.path.join(os.path.dirname(HERE), "454_phase1_contacts")
+    with open(os.path.join(contacts, "decks", "c3.yaml")) as f:
+        cfg = yaml.safe_load(f)
+    cfg["geometry"]["cells"]["nx1"], cfg["geometry"]["bounds"]["x1max"] = 64, 32000.0
+    os.makedirs(tmp_path / "c3")
+    with open(tmp_path / "deck.yaml", "w") as f:
+        yaml.safe_dump(cfg, f)
+    from argparse import Namespace
+    args = Namespace(case="C3", rule="D", closure="off", lower=0.3, g=-3.0, wind=2.0, dt=7.0, seed=9, steps=8, full=False, ends="hold", noise=1e-3, noise_kind="uniform",
+                     on_reject="stop", time=0.0, deck=str(tmp_path / "deck.yaml"), out=str(tmp_path / "c3"), record_build="", other_build=True)
+    meta = m.contacts.march(args)
+    with open(tmp_path / "c1" / "meta.json") as f:
+        meta1 = json.load(f)
+    made = fake(tmp_path / "fake", "C3", closure="off")
+    with open(os.path.join(made, "meta.json")) as f:
+        want = json.load(f)
+    for got in (meta, meta1):
+        assert set(want) <= set(got) and set(want["package"]) <= set(got["package"]) and list(got["deck_used"]) == ["deck-used.yaml"]
+    assert set(want["settings"]) <= set(meta["settings"]) and set(want["settings"]) - {"ends", "noise", "noise_kind"} <= set(meta1["settings"])
+    assert meta["label"] == want["label"] == "TEST ONLY" and meta1["label"] == ""
+    real, real1, mine = layout(tmp_path / "c3" / "run.npz"), layout(tmp_path / "c1" / "run.npz"), layout(os.path.join(made, "run.npz"))
+    assert {k: real[k] for k in mine} == mine and {k: real1[k] for k in mine} == mine
+    assert {k: v for k, v in real.items() if k not in ("ends_u", "ends_w")} == real1
+
+
+def test_full_and_load_only_differ_in_nothing_but_the_step():
+    """The deck of --load-only and --full is R 21's: the test file's deck plus two keys."""
+    m = driver()
+    t = m.test_file()
+    want = yaml.safe_load(t.DECK)
+    want["dynamics"]["face-event-counts"] = want["dynamics"]["reconstruct"]["vertical"]["consistent-temperature"] = True
+    assert m.deck(t, m.RULE) == want
+    w = m.start(t, m.RULE)
+    assert (w[1] == -40.0).all() and (w[6, 0, 0, :192] == 0.65).all() and (w[6, 0, 0, 192:] == 0.05).all()
