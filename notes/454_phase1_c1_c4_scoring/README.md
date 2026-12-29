@@ -56,15 +56,15 @@ Agreed by Sihe, Xinyue and Jiheng in the #454 thread. The rule file is not chang
 | | Where | Answer | `score.py` | Test |
 |---|---|---|---|---|
 | A1 | R 23, "within 8 km" | A layer centred exactly 8 km from the window's centre is in the window (this happens at 27.5 s, after steps 25 and 75) | 229 | `test_c2_layer_at_exactly_8_km_counts` |
-| A2 | R 21 | A C1 run that is rejected or ends early is NOT PASSED, whatever its peak; it is never PARTIAL | 216-217, 245 | `test_c1_early_end_does_not_pass` |
+| A2 | R 21 | A C1 run that is rejected or ends early is NOT PASSED, whatever its peak; it is never PARTIAL. Answer 2 applies to rejected or early-ended runs only. A full-length C1 run with a peak in 0.35-1.75 K prints PARTIAL under rule line 21, and the line is NOT PASSED. | 216-217, 245; printed 377-378 | `test_c1_early_end_does_not_pass`, `test_c1_partial_prints_peak_and_band`, `test_c1_partial_only_for_a_full_length_run` |
 | A3 | R 11 | C1's gate is the default, 0.01 m/s. `run_c1.py` leaves the key out, reads the value back from the loaded options and saves it as `consistent_temperature_umin` in `meta.json` | 36, 106-108; `run_c1.py` 81-83, 90, 170 | `test_c1_gate`, `test_driver_reads_the_gate_back`, `test_driver_smoke_is_bitwise_the_shipped_test` |
 | A4 | DR 23 | The scored commit is `f3ced0af4fbdfe593174af89bb7ae1f2b8123c47`. `aa1c538a1d41b20fee32dccfce22d96be6c023c1` is used only for the deck load check (`run_c1.py --load-only`) | 35, 104, 334-335 | `test_scored_commit` |
-| A5 | R 23, 27, "reported alongside", "in the same table" | A C2 or C4 result is posted only together with the closure-off run (rule D) of each deciding run. If one is missing or its files cannot be used, the last line says NOT TO BE POSTED and names it. The verdict and the exit code stay | 373-378 | `test_closure_off_run_must_be_there_to_post` |
+| A5 | R 23, 27, "reported alongside", "in the same table" | A C2 or C4 result is posted only together with the closure-off run (rule D) of each deciding run. If one is missing or its files cannot be used, the last line says NOT TO BE POSTED and names it. The verdict and the exit code stay | 373-379 | `test_closure_off_run_must_be_there_to_post` |
 | A6 | R 21 to 27 | A value that is not finite in the saved state (`temperature`, `u`, `w`) after an accepted step means the line is not passed. If C3's closure-off arm is rejected: "not scorable, closure-off arm rejected at step n". A run is unusable only if a file is missing or damaged | 156-160, 214-215, 308-309; rejected arm 306-307 | `test_not_finite_does_not_pass`, `test_c3`, `test_missing_and_broken_files` |
 
 A6 concerns the deciding runs. A closure-off run of C2 or C4 and the 40 m/s runs are reported with what happened to them and decide nothing (R 23, 27). A run that is intact but not a run of the rule (another build, another deck, a filter that is on) is still refused as BAD INPUT.
 
-**Not settled: "PARTIAL" for a full-length C1 run.** The agreed answer ends with "There is no PARTIAL outcome". R 21 says "0.35-1.75 K PARTIAL, else FAIL. PARTIAL is not a pass." The script applies the sentence to rejected and early-ended runs. For a full-length run it still prints R 21's word for the peak; the line is NOT PASSED either way.
+**"PARTIAL" for a full-length C1 run, settled by Sihe, Xinyue and Jiheng.** Answer 2 ends with "There is no PARTIAL outcome". R 21 says "0.35-1.75 K PARTIAL, else FAIL. PARTIAL is not a pass." Answer 2 applies to rejected or early-ended runs only. A full-length C1 run with a peak in 0.35-1.75 K prints PARTIAL under rule line 21, and the line is NOT PASSED. The last line then shows the peak and the band 0.35-1.75 K beside NOT PASSED.
 
 ## Agreed readings
 

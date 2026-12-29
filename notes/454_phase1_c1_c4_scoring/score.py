@@ -374,7 +374,8 @@ def main():
     alone = [name_of(k) for k in both_steps(args.case, "off") if isinstance(get(k), str)] if args.case in ("C2", "C4") else []
     outs = [out for deciding, _, _, out in rows if deciding]
     code, text = verdict(outs)
-    print(f"{args.case}: {text}, {outs.count('PASS')} of {len(outs)} deciding rows pass" + (" (PARTIAL is not a pass)" if "PARTIAL" in outs else "")
+    partial = "".join(f" ({t.split(';')[0]}, in the band 0.35-1.75 K: PARTIAL is not a pass)" for _, _, t, out in rows if out == "PARTIAL")  # R 21
+    print(f"{args.case}: {text}{partial}, {outs.count('PASS')} of {len(outs)} deciding rows pass"
           + (f"; NOT TO BE POSTED (A5), closure-off run missing or its files not usable: {'; '.join(alone)}" if alone else ""))
     return code
 

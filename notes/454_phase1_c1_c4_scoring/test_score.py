@@ -126,6 +126,36 @@ def test_c1_early_end_does_not_pass(tmp_path, value):
     assert (code, outs) == (1, ["NO PASS, rejected at step 6, attempt 1"]) and "C1: NOT PASSED" in text and "PARTIAL" not in text
 
 
+@pytest.mark.parametrize("value", [0.36, -1.0, 1.75])
+def test_c1_partial_prints_peak_and_band(tmp_path, value):
+    """R 21 with A2's limit: PARTIAL of a full-length run is not a pass, and the last line shows the peak and the band."""
+    fake(tmp_path, "C1", temp=at(176, value))
+    code, outs, text = score(tmp_path, "C1")
+    assert (code, outs) == (1, ["PARTIAL"])
+    peak = abs(348.0 + value - 348.0)
+    assert text.splitlines()[-1] == (f"C1: NOT PASSED (peak |T - 348 K| {peak!r} K, in the band 0.35-1.75 K: PARTIAL is not a pass), "
+                                     "0 of 1 deciding rows pass")
+
+
+def early(a, meta, deck):  # ends after the accepted steps, without a rejected attempt
+    n = meta["steps_asked"] // 2
+    for k in a:
+        if k.startswith("floor_") and k not in ("floor_totals", "floor_reference") or k in ("step", "attempt", "dt", "time", "redo", "temperature", "u", "w"):
+            a[k] = a[k][:n]
+    meta["ended"] = f"stopped after step {n}"
+
+
+@pytest.mark.parametrize("kw, out", [
+    ({"taken": 0}, "NO PASS, rejected at step 1, attempt 1"), ({"taken": 79}, "NO PASS, rejected at step 80, attempt 1"),
+    ({"edit": early}, "NO PASS, stopped after step 40")])
+def test_c1_partial_only_for_a_full_length_run(tmp_path, kw, out):
+    """A2: with a peak in the band, a rejected or early-ended run is NOT PASSED and prints neither PARTIAL nor the band."""
+    fake(tmp_path, "C1", temp=at(176, 1.0), **kw)
+    code, outs, text = score(tmp_path, "C1")
+    assert (code, outs) == (1, [out]) and "PARTIAL" not in text and "0.35-1.75" not in text
+    assert text.splitlines()[-1] == "C1: NOT PASSED, 0 of 1 deciding rows pass"
+
+
 @pytest.mark.parametrize("gate", [0.0, 0.02, None])
 def test_c1_gate(tmp_path, gate):
     """A3: the value read back is the default; a record without it or with another value is not used."""
