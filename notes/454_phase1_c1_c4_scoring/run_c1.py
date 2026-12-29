@@ -7,7 +7,7 @@ R = notes/454_net_flux_solve/rule-text-454.md at cshsgy/snapy ae3ac6e2e5a21eef3d
 Set-up (R 21): the deck and the starting column are taken from tests/test_consistent_temperature.py (DECK, column),
 not copied. Two keys are added: the closure (R 21) and dynamics/face-event-counts (R 49, 64). The design A key, the
 acoustic filter (R 16) and vic-cancel-counterflow stay absent. consistent-temperature-umin stays absent too, so the
-explicit path keeps its default (R 11).
+explicit path keeps its default of 0.01 m/s (R 11, README A3); the value is read back from the loaded options and saved.
 
 Stepping, saved arrays and meta.json are those of ../454_phase1_contacts/run.py, whose functions are used here.
 Arrays: README.md there. snapy's own outputs are not used (outputs: []).
@@ -78,10 +78,16 @@ def start(test, setup):
     return w
 
 
+def gate(c):
+    """consistent-temperature-umin, m/s, as snapy holds it after loading the deck."""
+    return c.block.module("hydro.recon1").options.consistent_temperature_umin()
+
+
 def column(test, setup, path):
     cfg = deck(test, setup)
     c = contacts.Column(cfg, path, False, start(test, setup), argparse.Namespace(ends="hold"))
     assert c.block.module("hydro.recon1").options.consistent_temperature()
+    assert gate(c) == 0.01, f"the gate is {gate(c)}, not the default of 0.01 m/s (README, A3)"
     assert all("floor_" + k in c.buf for k in contacts.FLOORS + contacts.TOTALS), "this build has no floor record (R 49)"
     return cfg, c
 
@@ -152,8 +158,8 @@ def main():
     test, setup = test_file(), SMOKE if args.smoke else RULE
     if args.load_only:
         with tempfile.TemporaryDirectory() as tmp:
-            column(test, setup, os.path.join(tmp, "deck.yaml"))
-        print(f"C1 loads on snapy {contacts.package()['snapy']}: closure on, face-event-counts on, design A key absent. No step taken.")
+            _, c = column(test, setup, os.path.join(tmp, "deck.yaml"))
+        print(f"C1 loads on snapy {contacts.package()['snapy']}: closure on, gate {gate(c)} m/s, face-event-counts on, design A key absent. No step taken.")
         return
     if not args.out:
         p.error("--out is needed")
@@ -161,6 +167,7 @@ def main():
     used = os.path.join(args.out, "deck-used.yaml")
     _, c = column(test, setup, used)
     meta = metadata(args, setup, used)
+    meta["consistent_temperature_umin"] = gate(c)
     arrays, ended = march(c, setup)
     np.savez(os.path.join(args.out, "run.npz"), **arrays)
     kind = "SMOKE, made-up set-up: never scored" if args.smoke else "FULL length: no score computed by the driver"

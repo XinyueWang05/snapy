@@ -6,13 +6,14 @@ DR = notes/454_net_flux_solve/rule-draft-454-v2.md at jihenghu/snapy 9a08bef3d3d
 "R 21" is line 21 of R. C1: R 21. C2: R 23. C3: R 25. C4: R 27. Floors: R 49-66. Runs that end early: DR 22.
 Deciding runs: closure on (C3: on and off), face rule D (DR 26). All other runs of the case found in RUNS are reported.
 
-Where the texts can be read in two ways, the script does not choose: a row that depends on the reading is OPEN, which
-is not a pass. README.md lists these questions.
+A1 to A6 are the agreed answers and G1, G2, G3a, G3b the agreed readings in README.md. G1 and G2 are added readings, not
+rule text.
 
-usage: python -I score.py C1|C2|C3|C4 RUNS --prototype SHA
+usage: python -I score.py C1|C2|C3|C4 RUNS [--prototype SHA]
        RUNS: directory with one directory per run, as written by run_c1.py or ../454_phase1_contacts/run.py
-       SHA:  full commit of the prototype the runs must come from
-exit:  0 the line passes, 1 it does not pass, 2 no verdict (a deciding run is missing or unusable, or a row is OPEN)
+       SHA:  the scored commit; only the agreed one is accepted (A4)
+exit:  0 the line passes, 1 it does not pass, 2 no verdict (a deciding run is missing, its files are damaged, or they are
+       not those of the rule's run). C2 and C4: the last line also says if the result may not be posted yet (A5)
 """
 import argparse
 import glob
@@ -31,6 +32,8 @@ N, T0 = 384, 348.0  # R 21, 23; C3 and C4: the agreed decks (contacts README, Q4
 W0, GUARD, RATIO = 1.0e-9, 1.0e-6, 1.01  # R 25
 WINDOW, CENTRE = 8000.0, 96000.0  # R 23
 F3_LIMIT = 1.0e-13  # R 54, 56, 57
+SCORED = "f3ced0af4fbdfe593174af89bb7ae1f2b8123c47"  # A4
+GATE = 0.01  # m/s, C1: R 11, A3
 KELVIN = {"C2": 1.0, "C4": 1.0}  # R 23, 27; C1's two limits are in c1()
 
 # The set-ups of the rule. lower: vapour below the contact; steps: number of steps for each step length
@@ -40,6 +43,8 @@ CASES = {
     "C3": dict(lower=[0.80, 0.90], g=[-1.0e-6, -10.0], wind=[0.0], steps={110.0: 20}, seed=[1, 2, 3]),  # R 25
     "C4": dict(lower=[0.80], g=[-10.0], wind=[-0.1], steps={27.5: 80, 110.0: 20}, seed=[1]),  # R 27: 2200 s
 }
+ADDED = {"C3": "max |w| is taken over the whole column; R 25 says 'whole column' only for the peak (G1)",
+         "C4": "the limit must hold at both step lengths; R 27 does not say so (G2)"}
 FACE_RULE = {"D": "donor", "P": "flux-recon", "B": "recon", "off": None}
 
 FLOORS = ("nan density temperature species species_roundoff w_density w_pressure w_species forcing dry_clamp "
@@ -56,7 +61,7 @@ F3 = {"partial densities": (("density", "species", "species_roundoff", "w_specie
 
 
 class Bad(Exception):
-    """A run that cannot be used."""
+    """Files that are missing or damaged, or not those of a run of the rule. Never used for what a run produced (A6)."""
 
 
 def sha256(path):
@@ -98,6 +103,9 @@ class Run:
         built = re.fullmatch(r"[^+]+\+g([0-9a-f]{7,40})", meta["package"]["snapy"])
         need(built and prototype.startswith(built[1]), f"snapy {meta['package']['snapy']} is not a clean build of {prototype}")
         self.libs = meta["package"]["libraries_sha256"]
+        if case == "C1":
+            gate = meta.get("consistent_temperature_umin")
+            need(gate == GATE, f"the gate read back from the loaded options is {gate}, not {GATE} m/s (A3)")
         self.recording = self.deck(meta, case)
         self.arrays(case, c["steps"][dt], meta["ended"])
 
@@ -123,14 +131,14 @@ class Run:
 
     def arrays(self, case, asked, ended):
         with np.load(os.path.join(self.path, "run.npz")) as f:
-            a = {k: f[k] for k in f.files if k in ("step", "attempt", "dt", "time", "redo", "temperature", "w", "start_w") or k.startswith("floor_")}
-        for k in ("step", "attempt", "dt", "time", "redo", "temperature", "w", "start_w"):
+            a = {k: f[k] for k in f.files if k in ("step", "attempt", "dt", "time", "redo", "temperature", "u", "w", "start_w") or k.startswith("floor_")}
+        for k in ("step", "attempt", "dt", "time", "redo", "temperature", "u", "w", "start_w"):
             need(k in a, f"{k} is missing in run.npz")
         n = len(a["redo"])
-        want = dict(step=(n,), attempt=(n,), dt=(n,), time=(n,), redo=(n,), temperature=(n, 1, 1, N), w=(n, 7, 1, 1, N), start_w=(7, 1, 1, N))
+        want = dict(step=(n,), attempt=(n,), dt=(n,), time=(n,), redo=(n,), temperature=(n, 1, 1, N), u=(n, 7, 1, 1, N), w=(n, 7, 1, 1, N), start_w=(7, 1, 1, N))
         for k, shape in want.items():
             need(a[k].shape == shape, f"{k} has shape {a[k].shape}, not {shape}")
-        need(all(a[k].dtype == np.float64 for k in ("temperature", "w", "time")), "not FP64")
+        need(all(a[k].dtype == np.float64 for k in ("temperature", "u", "w", "time")), "not FP64")
         # accepted steps 1, 2, ... of the set length, then at most one rejected attempt, the last row (Q5: stop)
         ok = a["redo"] == 0
         self.taken, self.rejected = int(ok.sum()), int((~ok).sum())
@@ -143,9 +151,13 @@ class Run:
         w, lower, wind = a["start_w"][:, 0, 0], self.key[2], self.key[4]
         need((w[6] == np.where(np.arange(N) < N // 2, lower, 0.05)).all(), "the start is not the contact of the rule")
         need((abs(w[1] - wind) <= self.noise * (1 + 1e-9)).all() and (self.noise == 0 or np.any(w[1] != wind)), "the start has another wind or noise")
-        self.time, self.temp, self.speed = a["time"][ok], a["temperature"][ok][:, 0, 0], abs(a["w"][ok][:, 1, 0, 0]).max(-1)
-        need(np.isfinite(self.temp).all() and np.isfinite(self.speed).all(), "a temperature or velocity is not finite")
+        self.time, self.temp, self.speed = a["time"][ok], a["temperature"][ok][:, 0, 0], abs(a["w"][ok][:, 1, 0, 0]).max(-1)  # whole column: G1
         self.floors(a, ok)
+        # A6: the state after an accepted step is not finite, and no floor that marks acted in that step (G3a: then "marked")
+        bad = np.array([not all(np.isfinite(a[k][i]).all() for k in ("temperature", "u", "w")) for i in np.flatnonzero(ok)], bool)
+        if self.marks:
+            bad &= ~a["floor_counts"][ok][:, :, [FLOORS.index(k) for k in self.marks]].any((1, 2))
+        self.unfinite = f"not finite at step {np.argmax(bad) + 1}" if bad.any() else ""
 
     # floors, R 49-66 -------------------------------------------------------------------------------------------------
     def floors(self, a, ok):
@@ -198,9 +210,11 @@ class Run:
         if self.marks is None:
             out.append("FLOORS NOT RECORDED")  # R 49
         elif self.marks:
-            out.append("MARKED")  # R 51, 66
+            out.append("MARKED")  # R 51, 66; G3a: `nan` is never exempt (R 60)
+        if self.unfinite:
+            out.append(f"NO PASS, {self.unfinite}")  # A6
         if self.early:
-            out.append(f"NO PASS, {self.ended}")  # DR 22, for C2 to C4; c1() treats C1
+            out.append(f"NO PASS, {self.ended}")  # C2 to C4: DR 22; C1: A2
         return "; ".join(out)
 
     # measured values -------------------------------------------------------------------------------------------------
@@ -210,10 +224,9 @@ class Run:
         d = d if cells is None else d[:, cells] if isinstance(cells, slice) else d[cells]
         return float(d.max()) if d.size else math.nan
 
-    def windows(self):
-        """R 23: layers centred within 8 km of 96 km + u t, the edge counted and not counted."""
-        off = abs(self.z - (CENTRE + self.key[4] * self.time[:, None]))
-        return self.peak(off <= WINDOW), self.peak(off < WINDOW)
+    def window(self):
+        """R 23: layers centred within 8 km of 96 km + u t; a layer at exactly 8 km counts (A1)."""
+        return self.peak(abs(self.z - (CENTRE + self.key[4] * self.time[:, None])) <= WINDOW)
 
     def growth(self):
         """R 25: (max(W20, w0) / max(W10, w0))^(1/10)."""
@@ -229,28 +242,23 @@ def c1(runs, get):
             continue
         p = run.peak(slice(N // 2 - 16, N // 2 + 16))  # R 21: the 32 middle layers
         out = "PASS" if p < 0.35 else "PARTIAL" if p <= 1.75 else "FAIL"
-        if run.early:  # neither R nor DR says what an early end of C1 is
-            out = f"OPEN, {run.ended}"
-        if run.marks is None or run.marks:
-            out = "; ".join(("MARKED" if run.marks else "FLOORS NOT RECORDED", *([out] if run.early else [])))
-        yield True, name_of(key), f"peak |T - 348 K| {p!r} K", out
+        yield True, name_of(key), f"peak |T - 348 K| {p!r} K; gate {GATE} m/s, read back", run.blocked() or out  # A2, A3
 
 
 def limit(case, run):
     """C2 and C4: (values, outcome) of one run."""
-    if case == "C2":
-        a, b = run.windows()
-        text = f"peak |T - 348 K| {a!r} K" + (f" (layers centred exactly 8 km away left out: {b!r} K)" if a != b and not math.isnan(a) else "")
-    else:
-        a = b = run.peak()
-        text = f"peak |T - 348 K| {a!r} K"
-    low, high = a < KELVIN[case], b < KELVIN[case]
-    return text, run.blocked() or ("PASS" if low and high else "FAIL" if not (low or high) else "OPEN, the edge of the window decides")
+    p = run.window() if case == "C2" else run.peak()
+    return f"peak |T - 348 K| {p!r} K", run.blocked() or ("PASS" if p < KELVIN[case] else "FAIL")
+
+
+def both_steps(case, closure="on"):
+    """C2 (-4 m/s only) and C4: the run at each step length. Both must pass, C2: R 23, C4: G2."""
+    c = CASES[case]
+    return [("D", closure, c["lower"][0], c["g"][0], c["wind"][0], dt, c["seed"][0]) for dt in c["steps"]]
 
 
 def c2_c4(case, runs, get):
-    c = CASES[case]
-    decide = [("D", "on", c["lower"][0], c["g"][0], c["wind"][0], dt, c["seed"][0]) for dt in c["steps"]]  # C2: -4 m/s only
+    decide = both_steps(case)
     for key in ordered(case, runs, decide):
         run = get(key)
         text, out = ("-", run) if isinstance(run, str) else limit(case, run)
@@ -293,8 +301,12 @@ def compare(on, off):
         if not run.marks and run.marks is not None:
             continue
         out.append(f"{'MARKED' if run.marks else 'FLOORS NOT RECORDED'} (closure {arm})")
-    if off.early:  # DR 22
-        out.append(f"NOT SCORABLE, closure-off arm rejected at step {off.last}")
+    if off.unfinite:  # G3b
+        out.append(f"not scorable, closure-off arm {off.unfinite}")
+    if off.early:  # DR 22, A6
+        out.append(f"not scorable, closure-off arm rejected at step {off.last}")
+    if on.unfinite:  # A6
+        out.append(f"NO PASS, closure-on arm {on.unfinite}")
     if on.early:  # R 25, DR 22
         out.append(f"NO PASS, closure-on arm {on.ended}")
     return "; ".join(text), "; ".join(out) or ("PASS" if good else "FAIL")
@@ -308,7 +320,7 @@ def verdict(outs):
     """The line from its deciding rows. A row that is certainly no pass settles it; otherwise all rows must be known."""
     if all(q == "PASS" for q in outs):
         return 0, "PASSED"
-    if any(q.startswith(("FAIL", "PARTIAL", "MARKED", "NO PASS", "NOT SCORABLE", "FLOORS")) for q in outs):
+    if any(q.startswith(("FAIL", "PARTIAL", "MARKED", "NO PASS", "not scorable", "FLOORS")) for q in outs):
         return 1, "NOT PASSED"
     return 2, "NO VERDICT"
 
@@ -317,10 +329,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("case", choices=CASES)
     p.add_argument("runs")
-    p.add_argument("--prototype", required=True)
+    p.add_argument("--prototype", default=SCORED)
     args = p.parse_args()
-    if not re.fullmatch("[0-9a-f]{40}", args.prototype):
-        p.error("--prototype needs the full 40-character SHA")
+    if args.prototype != SCORED:
+        p.error(f"the scored commit is {SCORED} (A4)")
     print(f"{args.case} | prototype {args.prototype} | score.py SHA-256 {sha256(os.path.abspath(__file__))}")
     runs, files = {}, []
     for path in sorted(q for q in glob.glob(os.path.join(args.runs, "*")) if os.path.isdir(q)):
@@ -355,11 +367,15 @@ def main():
     print("decides | run | values | outcome")
     for deciding, name, text, out in rows:
         print(f"{'yes' if deciding else 'no'} | {name} | {text} | {out}")
-    if args.case in ("C2", "C4") and not any(k[:2] == ("D", "off") for k in runs):
-        print(f"  the closure-off run that R {23 if args.case == 'C2' else 27} asks to report alongside is not in RUNS")
+    for case, text in ADDED.items():
+        if case == args.case:
+            print(f"added reading, not rule text: {text}")
+    # A5: each deciding run has its closure-off run beside it
+    alone = [name_of(k) for k in both_steps(args.case, "off") if isinstance(get(k), str)] if args.case in ("C2", "C4") else []
     outs = [out for deciding, _, _, out in rows if deciding]
     code, text = verdict(outs)
-    print(f"{args.case}: {text}, {outs.count('PASS')} of {len(outs)} deciding rows pass" + (" (PARTIAL is not a pass)" if "PARTIAL" in outs else ""))
+    print(f"{args.case}: {text}, {outs.count('PASS')} of {len(outs)} deciding rows pass" + (" (PARTIAL is not a pass)" if "PARTIAL" in outs else "")
+          + (f"; NOT TO BE POSTED (A5), closure-off run missing or its files not usable: {'; '.join(alone)}" if alone else ""))
     return code
 
 
