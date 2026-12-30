@@ -240,7 +240,7 @@ class Run:
         self.start_u, self.start_w, self.u, self.stage_u = (join(k) for k in ("start_u", "start_w", "u", "stage_u"))
         self.f1 = join("stage_f1")[..., [0, -1]]  # [K, 3, variables, nx2, 2]
         self.crossed = self.closed and bool(np.any(self.f1[self.ok][:, :, [0, *range(5, self.f1.shape[2])]]))
-        self.finite = all(bool(np.isfinite(q).all()) for q in (self.start_u, self.u[self.ok], self.stage_u[self.ok], self.f1[self.ok]))
+        self.finite = all(bool(np.isfinite(q).all()) for q in (self.start_u, self.start_w, self.u[self.ok], self.stage_u[self.ok], self.f1[self.ok]))
         self.f2 = None
         if "stage_f2_ends" in b[0]:  # the two outer ends: [K, 3, variables, 2, nx1]
             self.f2 = np.concatenate([b[0]["stage_f2_ends"][..., 0, :1, :], b[-1]["stage_f2_ends"][..., 0, 1:, :]], -2)

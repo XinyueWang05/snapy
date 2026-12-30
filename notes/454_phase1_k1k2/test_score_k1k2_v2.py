@@ -696,6 +696,48 @@ def test_c2_that_is_not_finite(tmp_path, monkeypatch, capsys):
     assert "scored rows 1: {'NO PASS, not finite': 1}" in text
 
 
+def edit_run(path, key, value):
+    """Puts one value into a saved array of a one-block run: row 4 (energy or pressure), a middle cell."""
+    name = os.path.join(path, "run.npz")
+    with np.load(name) as f:
+        q = dict(f)
+    q[key][4, 0, 0, q[key].shape[-1] // 2] = value
+    np.savez(name, **q)
+
+
+@SETS
+@pytest.mark.parametrize("key", ["start_u", "start_w"])
+def test_a_starting_state_that_is_not_finite(tmp_path, monkeypatch, capsys, line, closure, key):
+    """Agreed text for DR 280: the starting state counts, as conserved (start_u) and as primitive variables (start_w). Every step is finite."""
+    path = fake(tmp_path, line, closure=closure, wind=0.0 if line == "C3" else -0.1, cut=(0, 5, 2), flow=THROUGH(6, 1e-3))
+    edit_run(path, key, np.nan)
+    code, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, line))
+    only_not_finite(text, out)
+    assert code == 2
+
+
+def test_c5_with_start_w_that_is_not_finite_is_not_changed(tmp_path, monkeypatch, capsys):
+    edit_run(fake(tmp_path, "C5", "jupiter_crm_dry_small", g=-22.0), "start_w", np.nan)
+    _, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C5"), "--c5-rows", "all")
+    assert "not finite" not in text and set(out.values()) == {"pass", "reported"}
+
+
+@pytest.mark.parametrize("line,closure", [("C2", "on"), ("C3", "on"), ("C3", "off"), ("C4", "on")])
+@pytest.mark.parametrize("flow", [(), THROUGH(6, 1e-3)], ids=["none", "through"])
+@pytest.mark.parametrize("floor", [None, (4, "temperature", 1.0)], ids=["plain", "marked"])
+def test_a_cut_step_in_a_run_that_is_not_finite(tmp_path, monkeypatch, capsys, line, closure, flow, floor):
+    """Agreed text for DR 280: not finite comes before "not determined" (DR 73), and a floor still adds MARKED. In C2 only K2 is scored."""
+    fake(tmp_path, line, closure=closure, wind={"C2": -4.0, "C3": 0.0, "C4": -0.1}[line], g=0.0 if line == "C2" else -10.0,
+         inject=[(5, 2, np.nan)], cut=(0, 3, 2), flow=flow, floor=floor)
+    code, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, line))
+    marked = "MARKED+" if floor else ""
+    assert code == 2 and "accepted steps with a cut or short cell: 1;" in text and "NOT DETERMINED" not in text
+    if line == "C2":
+        assert out.pop("H2O") == marked + NOT_FINITE and set(out.values()) == {"reported, not finite"}
+    else:
+        only_not_finite(text, out, marked)
+
+
 def exit_set(root, first, second=None):
     """A full C4 set, 12 scored rows; what is wrong in the two scored runs."""
     for seed, kw in ((1, first), (2, second or {})):
