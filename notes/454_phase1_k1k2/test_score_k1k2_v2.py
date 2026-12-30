@@ -50,7 +50,8 @@ def wall(u, X, h, side, gas):
 
 
 def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=None, g=-10.0, wind=-0.1, m2=0.0, end_dE=None,
-         side=0.0, swap=0.0, inject=(), cut=None, floor=None, gas=None, edit=None, seed=0):
+         side=0.0, swap=0.0, inject=(), cut=None, floor=None, gas=None, edit=None, seed=0,
+         reference={"Tref": 0.0, "Pref": 100000.0}):
     """Writes a run that conserves everything by construction.
     end_dE: in step 7 the implicit wall part is this times the explicit one; side: x2 wall flux of m1; swap: m1 moved from block 0 to 1 each stage;
     inject: (step, row, amount) added to a middle cell after the step; cut: (block, step, entry); floor: (step, name, ratio)."""
@@ -154,6 +155,8 @@ def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=Non
     cfg = {"boundary-condition": {"external": {"x1-inner": end1, "x1-outer": end1, "x2-inner": walls2, "x2-outer": walls2}},
            "forcing": {"const-gravity": {"grav1": g}}, "species": [dict(name=a, composition=b, cv_R=c) for a, b, c in S.CONTACT_SPECIES],
            "geometry": {"bounds": {"x1min": 0.0, "x1max": n1 * dz}, "cells": {"nx1": n1}}}
+    if reference is not None:
+        cfg["reference-state"] = reference
     raw = yaml.safe_dump(cfg).encode()
     deck_sha = hashlib.sha256(raw).hexdigest()
     ended = "all steps taken" if done == steps else f"rejected at step {done + 1}, attempt 1"
@@ -446,3 +449,51 @@ def test_c5_rows(tmp_path):
     args = listing(tmp_path, "C5")
     assert call("--scored", *args)[1].count("\nK1 | C5 | straka_key-") == 1
     assert call("--scored", *args, "--c5-rows", "all")[1].count("\nK1 | C5 | straka_key-") == 6
+
+
+def full_c4(root, bad=None):
+    """All 14 runs of C4; the key-on, closure-on run of rule `bad`, seed 1, misses on m2."""
+    for seed in (1, 2):
+        fake(root, "C4", rule="off", closure="off", seed=seed)
+        for rule in "DPB":
+            for closure in ("on", "off"):
+                miss = rule == bad and closure == "on" and seed == 1
+                fake(root, "C4", rule=rule, closure=closure, seed=seed, inject=[(3, 2, 1e-7)] if miss else ())
+    return call("--scored", *listing(root, "C4"))
+
+
+@pytest.mark.parametrize("bad", [None, "P", "B"])
+def test_a_miss_of_p_or_b_is_reported_only(tmp_path, bad):
+    """DR 26: D decides. P and B stay in the tally."""
+    code, text = full_c4(tmp_path, bad)
+    assert code == 0 and "scored rows 12: {'pass': 12}; not a pass: 0; missing: 0" in text
+    for rule in "PB":
+        rows = [q for q in text.splitlines() if q.startswith("K") and f" | C4-{rule}-on-" in q]
+        assert len(rows) == 14 and all(q.endswith("| reported") for q in rows)
+        assert f"K1 | C4 | {rule} | {9 if rule == bad else 10} of 10 rows pass" in text and f"K2 | C4 | {rule} | 2 of 2 rows pass" in text
+    assert "K1 | C4 | D | 10 of 10 rows pass" in text
+
+
+def test_a_miss_of_d_decides(tmp_path):
+    code, text = full_c4(tmp_path, "D")
+    assert code == 1 and "scored rows 12: {'pass': 11, 'MISS': 1}; not a pass: 1; missing: 0" in text
+
+
+@pytest.mark.parametrize("reference", [{"Tref": 300.0}, {"Pref": 100000.0}, {"Tref": None}, {"Tref": "x"}, None])
+def test_reference_temperature_must_be_zero(tmp_path, reference):
+    path = fake(tmp_path, "C4", reference=reference)
+    code, text = call("--scored", *listing(tmp_path, "C4"))
+    assert code == 4 and f"STOPPED: {os.path.basename(path)}/deck-used.yaml: reference-state Tref" in text and "K1 |" not in text
+
+
+def test_output_says_where_the_gas_constants_come_from(tmp_path):
+    fake(tmp_path, "C4")
+    assert "C4: gas constants inferred from the deck's species list and Tref = 0, not read from the run files" in call("--check-only", *listing(tmp_path, "C4"))[1]
+
+
+def test_blocks_out_of_x2_order_stop(tmp_path):
+    path = fake(tmp_path, **STRAKA)
+    a, b, c = (os.path.join(path, q) for q in ("run-block0.npz", "run-block1.npz", "keep"))
+    os.rename(a, c), os.rename(b, a), os.rename(c, b)
+    code, text = call("--scored", *listing(tmp_path, "C5"))
+    assert code == 4 and f"STOPPED: {os.path.basename(path)}: the blocks are not in x2 order" in text

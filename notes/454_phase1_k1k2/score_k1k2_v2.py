@@ -11,7 +11,7 @@ What is scored (R 43, R 45):   K1                                        K2 (H2O
   C4                           key on, closure on                        key on, closure on
   C5, four key-on decks        key on, closure on and off: m1 only, or   with --c5-rows all: counterflow_uniform
                                every row with --c5-rows all
-All other runs in the folders are reported and decide nothing. m1 with the key off: "not run" (DR 57).
+Only face rule D is scored (DR 26). P, B and all other runs in the folders are reported and decide nothing. m1 with the key off: "not run" (DR 57).
 
 Scale readings. R's own scale does not say which cell values count (before or after the step) or how exports add up inside
 a step. Both ends are computed, "own, smallest" and "own, largest"; inside the limit on one only: OPEN, not a pass (the
@@ -172,7 +172,11 @@ class Run:
         self.cfg = yaml.safe_load(raw)
         got = [(q["name"], q["composition"], q["cv_R"]) for q in self.cfg["species"]]
         need(got == CONTACT_SPECIES, f"{n}/{decks[0]}: other species: the gas constants of DR 298-300 do not fit")
-        self.gas = GAS["counterflow_uniform"]
+        ref = self.cfg.get("reference-state")
+        tref = ref.get("Tref") if isinstance(ref, dict) else None
+        need(type(tref) in (int, float) and float(tref) == 0.0,  # gas_u0 = 0 needs it
+             f"{n}/{decks[0]}: reference-state Tref is {'missing' if tref is None else repr(tref)}, not 0: gas_u0 = 0 does not fit")
+        self.gas = GAS["counterflow_uniform"]  # inferred from the deck: the run files hold no gas constants
         self.fast, self.asked = abs(s["wind"]) > 4, m["steps_asked"]  # 40 m/s: reported only (R 45)
         self.ended = m["ended"]
 
@@ -227,6 +231,7 @@ class Run:
             self.f2 = np.concatenate([b[0]["stage_f2_ends"][..., 0, :1, :], b[-1]["stage_f2_ends"][..., 0, 1:, :]], -2)
         if self.line == "C5":
             x1, x3 = b[0]["x1f"], b[0]["x3f"]
+            need(all(p["x2f"][-1] == q["x2f"][0] for p, q in zip(b, b[1:])), f"{self.name}: the blocks are not in x2 order")
             x2 = np.concatenate([b[0]["x2f"]] + [q["x2f"][1:] for q in b[1:]])
             w3, w2 = x3[1] - x3[0], np.diff(x2)
         else:  # one column, per unit area
@@ -434,6 +439,8 @@ def main():
         runs += [Run(line, os.path.join(root, n), shas) for n in here]
         print(f"{line}: {len(here)} of {EXPECTED[line]} runs; every file has its listed SHA-256"
               + ("; gas_inv_mu, gas_cv0, gas_u0 equal the table exactly" if line == "C5" else ""))
+        if line != "C5":
+            print(f"{line}: gas constants inferred from the deck's species list and Tref = 0, not read from the run files")
     for q in missing:
         print("NO RUN:", q)
     if args.check_only:
@@ -452,17 +459,20 @@ def main():
             if what == "m1" and not run.key:
                 print(f"{head} | - | not run (key off, DR 57)")
                 continue
-            scored = run.scored[line] and what != "E+rho|g|z"
-            worst, out, _ = judge(run, run.m1() if what == "m1" else run.plain(what), scored, what)
+            counted = run.scored[line] and what != "E+rho|g|z"
+            scored = counted and run.rule == "D"  # DR 26: P and B are reported only
+            values = run.m1() if what == "m1" else run.plain(what)
+            worst, out, _ = judge(run, values, scored, what)
             print(f"{head} | " + ("; ".join(f"{k}: {v!r} ({i})" for k, (v, i) in worst.items()) or "-") + f" | {out}")
             if scored:
                 count[out] += 1
-                by_rule[line, run.line, run.rule][out] += 1
+            if counted:  # the tally shows all three rules
+                by_rule[line, run.line, run.rule][judge(run, values, True, what)[1]] += 1
         print(f"  {run.name}: {len(run.ok)} of {run.asked} steps accepted; ended: {run.ended}; floors that mark: {run.marks or 'none'}; "
               f"exempt under F3: {run.exempt or 'none'}; accepted steps with a cut or short cell: {len(run.cut)}")
     if any(q.line == "C5" for q in runs) and args.c5_rows == "m1":
         print("C5: mass, m2, m3, E+P and K2 are not computed here; their record is k1k2-scored-454.txt at 224fa71e1f04681171ae43a60c25ee580e00acb8")
-    print("\nscored rows by line, case and face rule. D decides, P and B stand beside it (DR 26):")
+    print("\nrows by line, case and face rule. Only D is scored; P and B are reported beside it (DR 26):")
     for (line, case, rule), c in sorted(by_rule.items()):
         gap = any(q.startswith(case) for q in missing)
         print(f"{line} | {case} | {rule} | {c['pass']} of {sum(c.values())} rows pass | {dict(c)}" + (" | INCOMPLETE" if gap else ""))
