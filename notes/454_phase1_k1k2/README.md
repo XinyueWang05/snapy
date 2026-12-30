@@ -24,14 +24,22 @@ python -I score_k1k2_v2.py --scored     --c5 C5RUNS C5LIST
 
 **Floors in rejected attempts (R 51)** are printed for each run, from `floor_counts`, as information only. They change no label, tally or exit status.
 
+## The own scale of vertical momentum (m1)
+
+Agreed by Jiheng, Sihe (1798625812.154999) and Xinyue as an addition to the end of DR line 280. **It is not in the DR commit above; the full SHA of the rule commit that holds it is still to be added here.**
+
+> **The own (normal) scale for vertical momentum is one number per step:** the sum over cells of |m1_i| dz before the step, plus, for each wall, the absolute value of its impulse over the whole step, plus the absolute value of the gravity impulse over the whole step. Each impulse is first summed with its signs over stages (weights 1/6, 1/6 and 2/3) and columns, a wall's explicit and implicit parts together; the walls are never netted. The scales for horizontal momentum do not change. C5 rows already scored are not scored again.
+
+It alone decides m1 of C4 and `jupiter_crm_dry_small`. The two sums used before, and what they would have given, are printed as information only.
+
 ## Where the texts leave a choice
 
 | # | Lines | Unclear | What the script does |
 |---|---|---|---|
 | 1 | DR 26, R 43, R 45 | D gives the verdict, but every key-on run counts as scored, and C5 was scored for D, P and B | scores D only. P and B rows read "reported" and do not count in the exit status or in "not a pass"; the tally by rule still shows how they stand |
-| 2 | DR 279, R 43 | cell values before or after the step | computes the smallest and the largest scale; if only one passes, the row is OPEN |
-| 3 | DR 279, R 43 | absolute exports: per stage or per step, per column or per wall | same: smallest and largest. The parts of one wall are always combined first, and the walls are never netted |
-| 4 | DR 279, 288, R 43 | absolute gravity impulse: of the sum, or cell by cell and stage by stage | same |
+| 2 | DR 279, DR 280, R 43 | cell values before or after the step | m1: before the step (single scale, below). Other rows: computes the smallest and the largest scale; if only one passes, the row is OPEN |
+| 3 | DR 279, DR 280, R 43 | absolute exports: per stage or per step, per column or per wall | m1: for each wall, the absolute value of its impulse summed with signs over the stages and columns of the step, explicit and implicit parts together. The walls are never netted. Other rows: smallest and largest, as in 2 |
+| 4 | DR 279, DR 280, DR 288, R 43 | absolute gravity impulse: of the sum, or cell by cell and stage by stage | m1: the absolute value of the whole sum of the step |
 | 5 | DR 281 | names only `straka_key` for the x2 wall fluxes; `straka_single_key` has the same walls | adds them for both. A periodic side is no boundary in m1 |
 | 6 | DR 280 | pass on M c with a miss on the own scale is OPEN; the C5 script at `224fa71e1f04681171ae43a60c25ee580e00acb8` calls that a miss for m2 of `jupiter_crm_dry_small` | follows DR 280, only used with `--c5-rows all` |
 | 7 | DR 282-288 | whether the C5 rows scored before (mass, m2, m3, E + P, K2) are to be repeated | computes only m1 for C5; `--c5-rows all` repeats the others |

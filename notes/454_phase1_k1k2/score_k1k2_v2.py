@@ -13,9 +13,14 @@ What is scored (R 43, R 45):   K1                                        K2 (H2O
                                every row with --c5-rows all
 Only face rule D is scored (DR 26). P, B and all other runs in the folders are reported and decide nothing. m1 with the key off: "not run" (DR 57).
 
-Scale readings. R's own scale does not say which cell values count (before or after the step) or how exports add up inside
-a step. Both ends are computed, "own, smallest" and "own, largest"; inside the limit on one only: OPEN, not a pass (the
-detail agreed for C5). "M c" = initial total mass x smallest initial sound speed.
+Scales. "M c" = initial total mass x smallest initial sound speed. The own scale of m1 is one number per step, "own"
+(agreed text for the end of DR 280): the sum of |m1_i| dz before the step, plus for each wall the absolute value of its
+impulse over the whole step, plus the absolute value of the gravity impulse over the whole step. Each impulse is first
+summed with its signs over stages and columns, a wall's explicit and implicit parts together; the walls are never netted.
+The two sums used for m1 before that are printed as information only and decide nothing.
+For the other rows R's own scale does not say which cell values count (before or after the step) or how exports add up
+inside a step. Both ends are computed, "own, smallest" and "own, largest"; inside the limit on one only: OPEN, not a pass
+(the detail agreed for C5).
 
 usage: python -I score_k1k2_v2.py --check-only [--c2 RUNS LIST] [--c3 RUNS LIST] [--c4 RUNS LIST] [--c5 RUNS LIST]
        python -I score_k1k2_v2.py --scored ... [--c5-rows m1|all]
@@ -355,12 +360,19 @@ class Run:
             res = fsum(m1, -m0, *(-q for q in gravity + bottom + top + sides))
             cells = [fsum(abs(m0)), fsum(abs(m1))]
             walls = [bottom, top] + ([[q[0] for q in sides], [q[1] for q in sides]] if sides else [])
-            own = {"own, smallest": min(cells) + sum(abs(fsum(*w)) for w in walls) + abs(fsum(*gravity)),
-                   "own, largest": max(cells) + sum(fsum(*(abs(q) for q in w)) for w in walls) + fsum(*(abs(q) for q in gravity))}
-            info = {INFO + "M c": self.mc} if M1_SCALE[self.deck] == "own" else {}
+            impulses = sum(abs(fsum(*w)) for w in walls) + abs(fsum(*gravity))  # signed sums over the whole step, walls not netted
+            own = {"own": cells[0] + impulses}  # DR 280, agreed text: |m1| before the step
+            info = {INFO + "two sums, smallest": min(cells) + impulses,
+                    INFO + "two sums, largest": max(cells) + sum(fsum(*(abs(q) for q in w)) for w in walls) + fsum(*(abs(q) for q in gravity))}
+            info.update({INFO + "M c": self.mc} if M1_SCALE[self.deck] == "own" else {})
             out.append((int(k), res, {**self.readings(M1_SCALE[self.deck], own), **info}))
             before = self.u[k]
         return out
+
+    @staticmethod
+    def two_sums(rows):
+        """The rows of m1 as they were judged before the single scale. For information only."""
+        return [(k, res, {"own, " + q: s[INFO + "two sums, " + q] for q in ("smallest", "largest")}) for k, res, s in rows]
 
 
 def decide(ok):
@@ -475,6 +487,8 @@ def main():
             values = run.m1() if what == "m1" else run.plain(what)
             worst, out, _ = judge(run, values, scored, what)
             print(f"{head} | " + ("; ".join(f"{k}: {v!r} ({i})" for k, (v, i) in worst.items()) or "-") + f" | {out}")
+            if what == "m1" and M1_SCALE[run.deck] == "own":
+                print(f"    information only: on the two sums m1 would read {judge(run, run.two_sums(values), True, what)[1]}")
             if scored:
                 count[out] += 1
             if counted:  # the tally shows all three rules

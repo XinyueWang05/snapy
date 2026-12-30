@@ -51,9 +51,10 @@ def wall(u, X, h, side, gas):
 
 def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=None, g=-10.0, wind=-0.1, m2=0.0, end_dE=None,
          side=0.0, swap=0.0, inject=(), cut=None, floor=None, gas=None, edit=None, seed=0,
-         reference={"Tref": 0.0, "Pref": 100000.0}, edit_deck=None):
+         reference={"Tref": 0.0, "Pref": 100000.0}, edit_deck=None, swing=None):
     """Writes a run that conserves everything by construction.
-    end_dE: in step 7 the implicit wall part is this times the explicit one; side: x2 wall flux of m1; swap: m1 moved from block 0 to 1 each stage;
+    end_dE: in step 7 the implicit wall part is this times the explicit one, or one factor per stage;
+    swing: "ends" or "starts" in step 7, an up and down motion of neighbouring cells, 60 m/s, with no net momentum; side: x2 wall flux of m1; swap: m1 moved from block 0 to 1 each stage;
     inject: (step, row, amount) added to a middle cell after the step; cut: (block, step, entry); floor: (step, name, ratio)."""
     rng = np.random.default_rng(seed)
     deck = deck or line
@@ -72,6 +73,9 @@ def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=Non
     y = np.concatenate([1 - w[5:].sum(0, keepdims=True), w[5:]])
     w[1] = 0.0 if line == "C3" else wind
     w[2] = m2
+    beat = 60.0 * 0.12 * (-1.0) ** np.arange(n1)  # momentum per volume
+    if swing == "ends":
+        w[1] += beat / w[0]
     T = 300.0
     w[4] = w[0] * np.tensordot(R, y, 1) * T
     u[ids] = w[0] * y
@@ -92,12 +96,15 @@ def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=Non
                 X[i, :, mid] -= X[i].sum(-1)
             X[1] = 1e-3 * (rng.random((nx2, n1)) - 0.5)
             X[4] = 1e-3 * u0[4] * (rng.random((nx2, n1)) - 0.5)
+            if swing and k == 6:  # the three stages take the state to 0, 0 and 0, or to 1, 1 and 1, times beat
+                X[1] += beat * ({"ends": (-1, -3, -0.5), "starts": (1, 3, 0.5)}[swing][s])
             if m2:
                 X[2] = 1e-3 * (rng.random((nx2, n1)) - 0.5)
                 X[2, :, mid] -= X[2].sum(-1)
             p = uin[4] * 0.4
             if end_dE is not None and k == 6:  # step 7: h dp = end_dE x dt p at both walls
-                X[4, :, 0], X[4, :, -1] = end_dE * uin[4, :, 0] / w2, end_dE * uin[4, :, -1] / w2
+                part = end_dE[s] if isinstance(end_dE, tuple) else end_dE
+                X[4, :, 0], X[4, :, -1] = part * uin[4, :, 0] / w2, part * uin[4, :, -1] / w2
             X[4, :, mid] -= (X[4] + pot(X[ids].sum(0))).sum(-1)
             F = np.zeros((nv, nx2, n1 + 1))
             F[1, :, 0], F[1, :, -1] = p[:, 0], p[:, -1]
@@ -281,44 +288,97 @@ def test_wrong_wall_sign_fails(tmp_path, monkeypatch):
     only(score(path)[0], m1="MISS")
 
 
-def scale_by(run, k, how):
-    """The scale of step k with the two parts of a wall added in another way."""
-    before, u_in, parts = run.start_u if k == 0 else run.u[k - 1], None, []
-    u_in, grav = before, []
+def scale_by(run, k, how="rule", when="before"):
+    """The single scale of step k (all columns, x1 walls only), or a wrong one with its parts added in another way."""
+    before, parts, grav = run.start_u if k == 0 else run.u[k - 1], [], []
+    u_in = before
     for s, (w0, w1, w2) in enumerate(RK):
         X = (run.stage_u[k, s] - w0 * before - w1 * u_in) / w2
-        q = [(sg * run.dt[k] * run.f1[k, s, 1, 0, i], wall(u_in[:, 0, i], X[:, 0, i], w2 * run.dt[k], sg, run.gas)) for i, sg in ((0, 1), (-1, -1))]
-        parts.append(run.rk[s] * np.array(q))
-        grav.append(run.rk[s] * run.g * run.dt[k] * S.gases(u_in).sum() * run.dx1[0])
+        dt, a = run.dt[k], (1 / 6, 1 / 6, 2 / 3)[s] * run.a1
+        parts.append([[[a[j] * sg * dt * run.f1[k, s, 1, j, i], a[j] * wall(u_in[:, j, i], X[:, j, i], w2 * dt, sg, run.gas)]
+                       for i, sg in ((0, 1), (-1, -1))] for j in range(len(a))])
+        grav.append((1 / 6, 1 / 6, 2 / 3)[s] * run.g * ((dt * S.gases(u_in) + w2 * dt * S.gases(X)).sum(0) * run.vol).sum())
         u_in = run.stage_u[k, s]
-    walls = sum(parts)  # [wall, explicit or implicit]
-    cells = max(np.abs(q[1]).sum() * run.dx1[0] for q in (before, run.u[k]))
-    total = {"rule": np.abs(walls.sum(1)).sum(), "apart": np.abs(walls).sum(), "net": abs(walls.sum())}[how]
-    return cells + abs(sum(grav)) + total
+    parts = np.array(parts).sum(1)  # [stage, wall, explicit or implicit], summed over the columns
+    walls = {"rule": np.abs(parts.sum((0, 2))).sum(), "apart": np.abs(parts.sum(0)).sum(), "net": abs(parts.sum()),
+             "stages": np.abs(parts.sum(2)).sum()}[how]
+    return (np.abs((before if when == "before" else run.u[k])[1]) * run.vol).sum() + abs(sum(grav)) + walls
+
+
+def old_outcome(run):
+    """What the two sums give. They are printed for information only."""
+    return S.judge(run, run.two_sums(run.m1()), True, "m1")[1]
+
+
+def between(tmp_path, low, high, run, line="C4", deck=None, **kw):
+    """The run again, with an error in step 7 that is over the limit on scale low and inside it on scale high."""
+    assert high > 1.02 * low
+    return score(fake(tmp_path / "b", line, deck, inject=[(7, 1, S.LIMIT * math.sqrt(low * high) / run.vol[0, 0])], **kw))
+
+
+@pytest.mark.parametrize("line,deck,kw", [("C4", None, {}), ("C4", None, dict(end_dE=(-0.6, -1.5, -0.5))), ("C5", "jupiter_crm_dry_small", dict(g=-22.0, swing="ends")),
+                                          ("C5", "jupiter_crm_dry_small", dict(g=-22.0, swing="starts"))])
+def test_the_single_scale_is_the_agreed_sum(tmp_path, line, deck, kw):
+    _, run = score(fake(tmp_path, line, deck, **kw))
+    for k, _, scales in run.m1():
+        assert scales["own"] == pytest.approx(scale_by(run, k), rel=1e-12)
+        low, high = (scales[S.INFO + "two sums, " + q] for q in ("smallest", "largest"))
+        assert low <= scales["own"] * (1 + 1e-15) and scales["own"] <= high * (1 + 1e-15)
 
 
 def test_wall_parts_are_combined_before_the_absolute_value(tmp_path):
     """The implicit part takes back most of the explicit one, so |explicit| + |implicit| is a far wider scale."""
-    kw = dict(g=-1e-6, wind=-0.1, end_dE=-0.75)
+    kw = dict(g=-1e-6, end_dE=-0.75)
     good, run = score(fake(tmp_path / "a", "C4", **kw))
     only(good)
-    right, wide = scale_by(run, 6, "rule"), scale_by(run, 6, "apart")
+    right, wide = scale_by(run, 6), scale_by(run, 6, "apart")
     assert wide > 3 * right
-    own = run.m1()[6][2]
-    assert own["own, smallest"] <= right * (1 + 1e-9) and right <= own["own, largest"] * (1 + 1e-9) and own["own, largest"] == pytest.approx(right, rel=5e-2)
-    amount = S.LIMIT * math.sqrt(right * wide) / run.dx1[0]
-    only(score(fake(tmp_path / "b", "C4", inject=[(7, 1, amount)], **kw))[0], m1="MISS")  # the wide scale would let it pass
+    only(between(tmp_path, right, wide, run, **kw)[0], m1="MISS")  # the wide scale would let it pass
 
 
 def test_bottom_and_top_are_added_not_netted(tmp_path):
-    kw = dict(g=-1e-6, wind=-0.1)
+    kw = dict(g=-1e-6)
     good, run = score(fake(tmp_path / "a", "C4", **kw))
     only(good)
-    right, net = scale_by(run, 6, "rule"), scale_by(run, 6, "net")
+    right, net = scale_by(run, 6), scale_by(run, 6, "net")
     assert right > 5 * net
-    assert run.m1()[6][2]["own, smallest"] == pytest.approx(right, rel=5e-2)
-    amount = S.LIMIT * math.sqrt(right * net) / run.dx1[0]
-    only(score(fake(tmp_path / "b", "C4", inject=[(7, 1, amount)], **kw))[0])  # the net would call it a miss
+    only(between(tmp_path, net, right, run, **kw)[0])  # the net would call it a miss
+
+
+def test_stages_are_summed_with_their_signs(tmp_path):
+    """The wall impulse changes sign in stage 2: the sum of absolute values is wider. OPEN on the two sums is a miss."""
+    kw = dict(g=-1e-6, end_dE=(-0.6, -1.5, -0.5))
+    good, run = score(fake(tmp_path / "a", "C4", **kw))
+    only(good)
+    right, wide = scale_by(run, 6), scale_by(run, 6, "stages")
+    assert wide > 1.2 * right
+    out, bad = between(tmp_path, right, wide, run, **kw)
+    only(out, m1="MISS")
+    assert old_outcome(bad) == "OPEN"
+
+
+@pytest.mark.parametrize("swing,want", [("ends", "pass"), ("starts", "MISS")])
+def test_m1_before_the_step_counts(tmp_path, swing, want):
+    """|m1| falls or rises in step 7. Both runs are OPEN on the two sums; the state before the step decides them."""
+    kw = dict(line="C5", deck="jupiter_crm_dry_small", g=-22.0, swing=swing)
+    good, run = score(fake(tmp_path / "a", **kw))
+    only(good)
+    right, after = scale_by(run, 6), scale_by(run, 6, when="after")
+    assert (after < right) == (swing == "ends")
+    out, bad = between(tmp_path, min(right, after), max(right, after), run, **kw)
+    only(out, m1=want)
+    assert old_outcome(bad) == "OPEN"
+
+
+def test_two_sums_are_printed_and_decide_nothing(tmp_path):
+    kw = dict(line="C5", deck="jupiter_crm_dry_small", g=-22.0, swing="ends")
+    _, run = score(fake(tmp_path / "a", **kw))
+    between(tmp_path, scale_by(run, 6, when="after"), scale_by(run, 6), run, **kw)
+    code, text = call("--scored", *listing(tmp_path / "b", "C5"))
+    row = next(q for q in text.splitlines() if q.startswith("K1 | C5 | jupiter"))
+    assert row.endswith("| pass") and "| own: " in row and "information only, two sums, smallest: " in row and "information only, two sums, largest: " in row
+    assert "    information only: on the two sums m1 would read OPEN\n" in text
+    assert "scored rows 1: {'pass': 1}; not a pass: 0" in text and "| D | 1 of 1 rows pass | {'pass': 1}" in text and code == 2  # 23 runs are missing
 
 
 STRAKA = dict(line="C5", deck="straka_key", wind=0.5, g=-9.8, side=30.0)
@@ -385,8 +445,8 @@ def test_scale_of_each_deck(tmp_path, deck, kw, own_decides):
     """A second scale printed beside the deciding one changes no outcome."""
     _, run = score(fake(tmp_path, "C5", deck, **kw))
     names = set(run.m1()[0][2])
-    own = {"own, smallest", "own, largest"}
-    assert names == (own | {S.INFO + "M c"} if own_decides else {"M c"} | {S.INFO + k for k in own})
+    two = {S.INFO + "two sums, smallest", S.INFO + "two sums, largest"}
+    assert names == two | ({"own", S.INFO + "M c"} if own_decides else {"M c", S.INFO + "own"})
     flip = [(0, 1.0, {k: (1e20 if not k.startswith(S.INFO) else 1e-20) for k in names})]
     assert S.judge(run, flip, True, "m1")[1] == "pass"
 
