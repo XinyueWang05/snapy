@@ -20,6 +20,10 @@ python -I score_k1k2_v2.py --scored     --c5 C5RUNS C5LIST
 
 `--check-only` tests hashes, records, array names and gas constants, and stops before any conserved quantity is formed.
 
+**Versions saved with the C2, C3 and C4 runs:** kintera 2.7.8 in all 126 records (`package.kintera` in `meta.json`). **No pyharp version was saved in any of them**; pyharp is the source of the atomic masses (DR 305). The script prints both.
+
+**Floors in rejected attempts (R 51)** are printed for each run, from `floor_counts`, as information only. They change no label, tally or exit status.
+
 ## Where the texts leave a choice
 
 | # | Lines | Unclear | What the script does |
@@ -31,7 +35,7 @@ python -I score_k1k2_v2.py --scored     --c5 C5RUNS C5LIST
 | 5 | DR 281 | names only `straka_key` for the x2 wall fluxes; `straka_single_key` has the same walls | adds them for both. A periodic side is no boundary in m1 |
 | 6 | DR 280 | pass on M c with a miss on the own scale is OPEN; the C5 script at `224fa71e1f04681171ae43a60c25ee580e00acb8` calls that a miss for m2 of `jupiter_crm_dry_small` | follows DR 280, only used with `--c5-rows all` |
 | 7 | DR 282-288 | whether the C5 rows scored before (mass, m2, m3, E + P, K2) are to be repeated | computes only m1 for C5; `--c5-rows all` repeats the others |
-| 8 | DR 291 | C2, C3 and C4 files hold no gas constants | uses the `counterflow_uniform` values of DR 298-300, after the deck's species list was found to be exactly those gases and its `reference-state` `Tref` to be 0. **These constants are inferred from the deck, not read from the run files**; the output says so |
+| 8 | DR 291 | C2, C3 and C4 files hold no gas constants | uses the `counterflow_uniform` values of DR 298-300, after the deck's species list was found to be exactly those gases and its `reference-state` `Tref` to be 0. **These constants are inferred from the deck, not read from the run files**; the output says so. It stops if a species of the deck sets `u0_R` (kintera 2.7.8 reads the field only there, `src/species.cpp:178`), or if the saved kintera version is not 2.7.8 |
 | 9 | DR 75, R 51 | a floor that is not exempt makes the step "not determined" and the run "marked" | prints both |
 | 10 | DR 79-80 | E + P if gas crosses a closed end | OPEN. C2 has g = 0, so its P is 0; its K1 rows are reported only |
 | 11 | R 45 | which gases are condensable | H2O only, as in C5 |

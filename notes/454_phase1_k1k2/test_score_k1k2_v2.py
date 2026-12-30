@@ -51,7 +51,7 @@ def wall(u, X, h, side, gas):
 
 def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=None, g=-10.0, wind=-0.1, m2=0.0, end_dE=None,
          side=0.0, swap=0.0, inject=(), cut=None, floor=None, gas=None, edit=None, seed=0,
-         reference={"Tref": 0.0, "Pref": 100000.0}):
+         reference={"Tref": 0.0, "Pref": 100000.0}, edit_deck=None):
     """Writes a run that conserves everything by construction.
     end_dE: in step 7 the implicit wall part is this times the explicit one; side: x2 wall flux of m1; swap: m1 moved from block 0 to 1 each stage;
     inject: (step, row, amount) added to a middle cell after the step; cut: (block, step, entry); floor: (step, name, ratio)."""
@@ -157,6 +157,8 @@ def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=Non
            "geometry": {"bounds": {"x1min": 0.0, "x1max": n1 * dz}, "cells": {"nx1": n1}}}
     if reference is not None:
         cfg["reference-state"] = reference
+    if edit_deck:
+        edit_deck(cfg)
     raw = yaml.safe_dump(cfg).encode()
     deck_sha = hashlib.sha256(raw).hexdigest()
     ended = "all steps taken" if done == steps else f"rejected at step {done + 1}, attempt 1"
@@ -497,3 +499,43 @@ def test_blocks_out_of_x2_order_stop(tmp_path):
     os.rename(a, c), os.rename(b, a), os.rename(c, b)
     code, text = call("--scored", *listing(tmp_path, "C5"))
     assert code == 4 and f"STOPPED: {os.path.basename(path)}: the blocks are not in x2 order" in text
+
+
+@pytest.mark.parametrize("i,value", [(0, 0.0), (1, 5.0), (2, -3430.0), (2, None)])
+def test_a_deck_that_sets_u0_r_stops(tmp_path, i, value):
+    path = fake(tmp_path, "C4", edit_deck=lambda c: c["species"][i].update(u0_R=value))
+    code, text = call("--check-only", *listing(tmp_path, "C4"))
+    assert code == 4 and f"STOPPED: {os.path.basename(path)}/deck-used.yaml: species {['H2', 'He', 'H2O'][i]} sets u0_R" in text
+
+
+def test_another_kintera_version_stops(tmp_path):
+    path = fake(tmp_path, "C4", edit=lambda m: m["package"].update(kintera="2.7.7"))
+    code, text = call("--check-only", *listing(tmp_path, "C4"))
+    assert code == 4 and f"STOPPED: {os.path.basename(path)}/meta.json: package.kintera is '2.7.7', not 2.7.8" in text
+
+
+def test_versions_are_stated(tmp_path):
+    fake(tmp_path, "C4", seed=1)
+    text = call("--check-only", *listing(tmp_path, "C4"))[1]
+    assert "C4: kintera (package.kintera in meta.json): no version saved in 1 of 1 runs\n" in text
+    fake(tmp_path, "C4", seed=2, edit=lambda m: m["package"].update(kintera="2.7.8", pyharp="9.9"))
+    text = call("--check-only", *listing(tmp_path, "C4"))[1]
+    assert "C4: kintera (package.kintera in meta.json): 2.7.8 in 1 of 2 runs; no version saved in 1 of 2 runs\n" in text
+    assert "C4: pyharp (package.pyharp in meta.json): 9.9 in 1 of 2 runs; no version saved in 1 of 2 runs\n" in text
+
+
+def test_floors_of_rejected_attempts_are_information_only(tmp_path):
+    """R 51. The run ends with a rejected attempt 6; a floor there changes one printed line and nothing else."""
+    out = []
+    for name, floor in (("a", None), ("b", (6, "temperature", 1.0))):
+        fake(tmp_path / name, "C4", taken=5, floor=floor)
+        out.append(call("--scored", *listing(tmp_path / name, "C4")))
+    note = "; floors in rejected attempts (information only, R 51): "
+    assert note + "none" in out[0][1] and note + "{'temperature': 1}" in out[1][1]
+    assert out[0] == (out[1][0], out[1][1].replace(note + "{'temperature': 1}", note + "none"))
+
+
+def test_floors_of_accepted_steps_are_not_listed_as_rejected(tmp_path):
+    fake(tmp_path, "C4", taken=5, floor=(4, "temperature", 1.0))
+    text = call("--scored", *listing(tmp_path, "C4"))[1]
+    assert "floors that mark: {'temperature': 1}" in text and "floors in rejected attempts (information only, R 51): none" in text

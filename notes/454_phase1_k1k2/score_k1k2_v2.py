@@ -39,6 +39,7 @@ import yaml
 LIMIT = 1.0e-13  # R 43, R 45: relative residual per step, FP64
 F3_LIMIT = 1.0e-13  # R 54, 56, 57
 RU = 8.31446261815324  # DR 303
+KINTERA = "2.7.8"  # DR 305: the source of the gas constants
 PROTOTYPE = "f3ced0af4fbdfe593174af89bb7ae1f2b8123c47"
 LIB = "lib/libsnap_release.so"
 CONTACT = dict(driver="ac7f2806f506c067ff249587871e505abb73f00fc62e8a32e0afd35dabdbca58",
@@ -172,6 +173,10 @@ class Run:
         self.cfg = yaml.safe_load(raw)
         got = [(q["name"], q["composition"], q["cv_R"]) for q in self.cfg["species"]]
         need(got == CONTACT_SPECIES, f"{n}/{decks[0]}: other species: the gas constants of DR 298-300 do not fit")
+        for q in self.cfg["species"]:  # kintera 2.7.8 reads u0_R only here, src/species.cpp:178
+            need("u0_R" not in q, f"{n}/{decks[0]}: species {q['name']} sets u0_R: gas_u0 = 0 does not fit")
+        self.versions = {k: m["package"].get(k) for k in ("kintera", "pyharp")}  # None: no version was saved
+        need(self.versions["kintera"] in (None, KINTERA), f"{n}/meta.json: package.kintera is {self.versions['kintera']!r}, not {KINTERA}")
         ref = self.cfg.get("reference-state")
         tref = ref.get("Tref") if isinstance(ref, dict) else None
         need(type(tref) in (int, float) and float(tref) == 0.0,  # gas_u0 = 0 needs it
@@ -258,6 +263,8 @@ class Run:
     def judge_floors(self, b):
         """Sets marks and exempt {floor: count}, and floored: the accepted steps with a floor that F3 does not exempt."""
         counts = sum(q["floor_counts"] for q in b)[self.ok]
+        lost = sum(q["floor_counts"] for q in b)[self.redo != 0].sum((0, 1))
+        self.floors_rejected = {k: int(v) for k, v in zip(FLOORS, lost) if v}  # R 51: information only
         self.marks = {k: int(v) for k, v in zip(FLOORS, counts.sum((0, 1))) if v}
         self.exempt, self.floored = {}, set()
         for names, tab, at, none, ref in F3.values():
@@ -441,6 +448,10 @@ def main():
               + ("; gas_inv_mu, gas_cv0, gas_u0 equal the table exactly" if line == "C5" else ""))
         if line != "C5":
             print(f"{line}: gas constants inferred from the deck's species list and Tref = 0, not read from the run files")
+            for k in ("kintera", "pyharp"):
+                saved = collections.Counter(q.versions[k] for q in runs if q.line == line)
+                print(f"{line}: {k} (package.{k} in meta.json): " + "; ".join(
+                    f"{v or 'no version saved'} in {c} of {len(here)} runs" for v, c in sorted(saved.items(), key=lambda q: q[0] is None)))
     for q in missing:
         print("NO RUN:", q)
     if args.check_only:
@@ -469,7 +480,8 @@ def main():
             if counted:  # the tally shows all three rules
                 by_rule[line, run.line, run.rule][judge(run, values, True, what)[1]] += 1
         print(f"  {run.name}: {len(run.ok)} of {run.asked} steps accepted; ended: {run.ended}; floors that mark: {run.marks or 'none'}; "
-              f"exempt under F3: {run.exempt or 'none'}; accepted steps with a cut or short cell: {len(run.cut)}")
+              f"exempt under F3: {run.exempt or 'none'}; accepted steps with a cut or short cell: {len(run.cut)}; "
+              f"floors in rejected attempts (information only, R 51): {run.floors_rejected or 'none'}")
     if any(q.line == "C5" for q in runs) and args.c5_rows == "m1":
         print("C5: mass, m2, m3, E+P and K2 are not computed here; their record is k1k2-scored-454.txt at 224fa71e1f04681171ae43a60c25ee580e00acb8")
     print("\nrows by line, case and face rule. Only D is scored; P and B are reported beside it (DR 26):")
