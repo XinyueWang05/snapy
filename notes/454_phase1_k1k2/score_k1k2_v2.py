@@ -263,8 +263,10 @@ class Run:
             self.rk[s] = w2
         y = np.concatenate([1 - self.start_w[5:].sum(0, keepdims=True), self.start_w[5:]])
         gamma = 1 + np.tensordot(RU * np.array(self.gas["gas_inv_mu"]), y, 1) / np.tensordot(self.gas["gas_cv0"], y, 1)
-        self.mass0 = self.fsum(gases(self.start_u).sum(0) * self.vol)
-        self.mc = self.mass0 * float(np.sqrt(gamma * self.start_w[4] / self.start_w[0]).min())
+        self.mass0 = self.mc = math.nan
+        if not self.no_value():
+            self.mass0 = fsum(gases(self.start_u).sum(0) * self.vol)
+            self.mc = self.mass0 * float(np.sqrt(gamma * self.start_w[4] / self.start_w[0]).min())
         stats = np.stack([q["stage_net_flux_stats"][:, -1] for q in b])  # after stage 3, every block (DR 74, 281)
         need(not self.key or np.isfinite(stats[:, self.ok]).all(), f"{self.name}: key on, but the cut counters are not recorded")
         self.cut = {int(k) for k in self.ok if self.key and (stats[:, k, 2:4] > 0).any()}
@@ -303,6 +305,10 @@ class Run:
                 self.exempt.update({k: self.marks.pop(k) for k in names if k in self.marks})
         hard = [FLOORS.index(k) for k in self.marks if not any(k in q[0] for q in F3.values())]
         self.floored |= {int(k) for n, k in enumerate(self.ok) if counts[n][:, hard].any()}
+
+    def no_value(self):
+        """C2 to C4, agreed text for DR 280: nothing is summed for a run that is not finite, and no scored row of it passes."""
+        return self.line != "C5" and not self.finite
 
     def fsum(self, *q):
         """fsum; in C2 to C4 a sum in which +inf and -inf meet is nan, not an error. Such a run is not finite."""
@@ -411,6 +417,8 @@ def decide(ok):
 
 def judge(run, rows, scored, what=""):
     """({reading: (worst ratio, step)}, outcome, number of steps not determined)"""
+    if run.no_value():  # main() has formed no value; this holds for any other caller too (DR 22, 280)
+        return {}, ("MARKED+" if run.marks else "") + "NO PASS, not finite" if scored else "reported, not finite", 0
     undetermined = (run.cut | run.floored) if what == "m1" else set()
     worst, bad = {}, False
     for k, res, scales in rows:
@@ -428,9 +436,7 @@ def judge(run, rows, scored, what=""):
     state = decide({k: v <= LIMIT for k, (v, _) in worst.items() if not k.startswith(INFO)}) if worst else "pass"
     if not scored:
         return worst, "reported" + (f", {n} steps not determined" if n else ""), n
-    if run.line != "C5" and not run.finite:  # agreed text for DR 280: every scored row, with or without a crossing
-        state = "NO PASS, not finite"  # DR 22
-    elif state == "MISS" and bad and run.line == "C3" and not run.closure:
+    if state == "MISS" and bad and run.line == "C3" and not run.closure:
         state = "NO PASS, not finite"  # DR 22
     elif what == "E+P" and run.crossed and run.line != "C5" and not bad:  # C2 to C4, agreed text for DR 280
         state = "NO PASS, ended early" if run.early else CLOSED_END
@@ -514,10 +520,11 @@ def main():
                 continue
             counted = run.scored[line] and what != "E+rho|g|z"
             scored = counted and run.rule == "D"  # DR 26: P and B are reported only
-            values = run.m1() if what == "m1" else run.plain(what)
+            skip = run.no_value()  # tested before any residual, scale or sum is formed
+            values = [] if skip else run.m1() if what == "m1" else run.plain(what)
             worst, out, _ = judge(run, values, scored, what)
             print(f"{head} | " + ("; ".join(f"{k}: {v!r} ({i})" for k, (v, i) in worst.items()) or "-") + f" | {out}")
-            if what in ("mass", "E+P", "H2O") or (what == "m1" and M1_SCALE[run.deck] == "own"):
+            if not skip and (what in ("mass", "E+P", "H2O") or (what == "m1" and M1_SCALE[run.deck] == "own")):
                 print(f"    information only: on the two sums {what} would read {judge(run, run.two_sums(values), True, what)[1]}")
             if scored and out.endswith(CLOSED_END) and run.line != "C5":
                 print(f"    information only: largest gas flux at a closed end in an accepted step: {run.largest_crossing()!r} kg/(m2 s)")

@@ -627,6 +627,108 @@ def test_infinite_densities_in_a_full_set(tmp_path):
     assert len(rows) == 14 and all(x.split(" | ")[-1].startswith("reported") for x in rows)
 
 
+def run_main(monkeypatch, capsys, *args):
+    """main() in this process: exit code, text and {quantity: outcome} of the D runs' rows."""
+    monkeypatch.setattr(sys, "argv", [SCRIPT, *map(str, args)])
+    code, text = S.main(), capsys.readouterr().out
+    rows = [q.split(" | ") for q in text.splitlines() if q[:4] in ("K1 |", "K2 |") and "-D-" in q]
+    return code, text, {q[3]: q[-1] for q in rows if len(q) == 6}
+
+
+def only_not_finite(text, out, marked=""):
+    """Every scored row reads NO PASS, no number of any row is printed, and the row that is not scored stays so."""
+    assert out.pop("E+rho|g|z") == "reported, not finite"
+    assert set(out) == {"mass", "m1", "m2", "m3", "E+P", "H2O"} and set(out.values()) == {marked + NOT_FINITE}
+    assert all(q.split(" | ")[4] == "-" for q in text.splitlines() if q[:4] in ("K1 |", "K2 |") and "-D-" in q)
+    assert "information only: on the two sums" not in text and "largest gas flux" not in text
+
+
+SETS = pytest.mark.parametrize("line,closure", [("C3", "on"), ("C3", "off"), ("C4", "on")])
+LENGTH = pytest.mark.parametrize("taken", [None, 8], ids=["full", "early"])
+
+
+@SETS
+@LENGTH
+@pytest.mark.parametrize("flow", [LEAK["flow"], THROUGH(6, 1e-3)], ids=["leak", "through"])
+def test_main_infinite_density(tmp_path, monkeypatch, capsys, line, closure, taken, flow):
+    """The 12 cases of the 72 that stopped the script at 55552154."""
+    fake(tmp_path, line, closure=closure, wind=0.0 if line == "C3" else -0.1, taken=taken, inject=[(5, 6, np.inf)], flow=flow)
+    code, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, line))
+    only_not_finite(text, out)
+    assert code == 2
+
+
+@SETS
+@LENGTH
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_main_horizontal_momentum(tmp_path, monkeypatch, capsys, line, closure, taken, value):
+    """Only m2 is not finite, E + P is inside the limit, with a crossing. At 55552154 E + P read OPEN in the 6 full runs of the 72
+    and NO PASS, ended early in the 6 early ones."""
+    fake(tmp_path, line, closure=closure, wind=0.0 if line == "C3" else -0.1, taken=taken, inject=[(5, 2, value)], flow=THROUGH(6, 1e-3))
+    code, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, line))
+    only_not_finite(text, out)
+    assert code == 2
+
+
+@pytest.mark.parametrize("floor", [None, (4, "temperature", 1.0)], ids=["plain", "marked"])
+@pytest.mark.parametrize("rule", ["D", "P"])
+def test_no_value_is_formed_for_a_run_that_is_not_finite(tmp_path, monkeypatch, capsys, rule, floor):
+    def never(*args, **kw):
+        raise AssertionError("a value was formed")
+    for name in ("m1", "plain", "readings", "two_sums", "pe", "largest_crossing", "fsum"):
+        assert hasattr(S.Run, name)
+        monkeypatch.setattr(S.Run, name, never)
+    for name in ("fsum", "decide"):
+        monkeypatch.setattr(S, name, never)
+    fake(tmp_path, "C4", rule=rule, floor=floor, inject=[(5, 6, np.inf)], **LEAK)
+    _, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C4"))
+    if rule == "D":
+        only_not_finite(text, out, "MARKED+" if floor else "")
+    else:
+        assert text.count("| reported, not finite") == 7 and "scored rows 0" in text
+
+
+def test_c2_that_is_not_finite(tmp_path, monkeypatch, capsys):
+    """C2, -4 m/s, closure on: only K2 is scored."""
+    fake(tmp_path, "C2", wind=-4.0, g=0.0, inject=[(5, 0, np.inf)])
+    _, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C2"))
+    assert out.pop("H2O") == NOT_FINITE and set(out.values()) == {"reported, not finite"} and len(out) == 6
+    assert "scored rows 1: {'NO PASS, not finite': 1}" in text
+
+
+def exit_set(root, first, second=None):
+    """A full C4 set, 12 scored rows; what is wrong in the two scored runs."""
+    for seed, kw in ((1, first), (2, second or {})):
+        fake(root, "C4", rule="off", closure="off", seed=seed)
+        for rule in "DPB":
+            for closure in ("on", "off"):
+                fake(root, "C4", rule=rule, closure=closure, seed=seed, **(kw if rule == "D" and closure == "on" else {}))
+    return ["--scored", *listing(root, "C4")]
+
+
+BAD = dict(inject=[(5, 2, np.nan)])
+
+
+@pytest.mark.parametrize("first,second,code,not_pass", [
+    ({}, None, 0, 0), (E_ONLY, None, 1, 1), (BAD, None, 2, 6), (dict(taken=8), None, 2, 6), (LEAK, None, 3, 1), (BAD, E_ONLY, 1, 7), (BAD, LEAK, 2, 7)],
+    ids=["pass", "miss", "not-finite", "early", "open", "not-finite+miss", "not-finite+open"])
+def test_no_pass_is_never_a_pass(tmp_path, monkeypatch, capsys, first, second, code, not_pass):
+    """NO PASS counts as a row that is not a pass, exactly like MISS, never ends with 0, and is not hidden by an OPEN row."""
+    got, text, _ = run_main(monkeypatch, capsys, *exit_set(tmp_path, first, second))
+    assert got == code and f"; not a pass: {not_pass}; missing: 0" in text
+    tally = [q.split(" | ")[3].split() for q in text.splitlines() if q[:9] in ("K1 | C4 |", "K2 | C4 |") and q.split(" | ")[2] == "D"]
+    assert sum(int(q[2]) - int(q[0]) for q in tally) == not_pass
+
+
+def test_a_script_error_prints_no_result(tmp_path):
+    """Python ends with 1 after an error, as after a MISS. The two are told apart by the last line, which an error never reaches."""
+    path = fake(tmp_path, "C4")
+    with open(os.path.join(path, "run.npz"), "wb") as f:
+        f.write(b"not an archive")
+    q = subprocess.run([sys.executable, "-I", SCRIPT, "--scored", *listing(tmp_path, "C4")], capture_output=True, text=True, timeout=120)
+    assert q.returncode == 1 and "Traceback" in q.stderr and "scored rows" not in q.stdout
+
+
 def test_c5_runs_that_are_not_finite_are_not_changed(tmp_path):
     out, run = score(fake(tmp_path, "C5", "jupiter_crm_dry_small", g=-22.0, inject=[(5, 4, np.nan)]))
     assert not run.finite and out["E+P"] == "MISS" and out["mass"] == "pass"
