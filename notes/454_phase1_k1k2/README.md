@@ -2,10 +2,10 @@
 
 **No K1 or K2 value has been computed from a real run with these files.** The tests use made-up numbers only.
 
-- **DR** = `notes/454_net_flux_solve/rule-draft-454-v2.md` at jihenghu/snapy `e0aee34c898112956bb964ed35168409912a1fdd`, SHA-256 `9dcee2ec0b52945538d5551d6e0d047f8fa8b12ea2af7e8627de3c8882a2440b`.
+- **DR** = `notes/454_net_flux_solve/rule-draft-454-v2.md` at jihenghu/snapy `25cd9e3b964c1ebb8a9c85e58509c0bac6cbd71d`, SHA-256 `5a8be08fbe79e9d35279de74fcf036aaf38b709e52545b49f665f1d2ed73eb5e`.
 - **R** = `notes/454_net_flux_solve/rule-text-454.md` at cshsgy/snapy `ae3ac6e2e5a21eef3dceb389e402932ffe7aac5c`, SHA-256 `64efe95e6309193bcbf81d5d9f9f741ed2af1f49d8b31e589056eb66cf0a9833`.
 
-**Script:** `score_k1k2_v2.py` at XinyueWang05/snapy `657c350f93146619ca493804b6a8346cc508f24b`, SHA-256 `575a3e88cf3fc1045e2819d79e2ffb4a28cd51cbbc4f611f6898b0c96a16fe09`. Its head still names the DR commit before, `dddf761131e0b17b4fa3c2871e979a7bb96b843d`. Only DR lines 24, 280 and 281 changed since then, and no line moved, so every line number in the script and here is right for both.
+**Script:** `score_k1k2_v2.py` at XinyueWang05/snapy `9c037bff2dc03cd9b18ebc3925717ce42e560d2f`, SHA-256 `524e6dac6234ff1671569d2e580c3ecb18c00d52a41a880e12b0a679978e2337`. Its head names no DR commit; it refers to this file. Against the DR commit this file named before, `e0aee34c898112956bb964ed35168409912a1fdd`, only lines 24 and 280 changed and no line moved, so every DR line number in the script and here still holds.
 
 | File | Use |
 |---|---|
@@ -26,15 +26,51 @@ python -I score_k1k2_v2.py --scored     --c5 C5RUNS C5LIST
 
 **Floors in rejected attempts (R 51)** are printed for each run, from `floor_counts`, as information only. They change no label, tally or exit status.
 
+## Exit status, and what counts as a result
+
+| Status | Meaning |
+|---|---|
+| 0 | every scored row passes |
+| 1 | a scored row is a MISS. **Python also ends with 1 after a script error** |
+| 2 | no MISS, but a scored row reads NO PASS (not finite, ended early, or no accepted step), or a run is missing, or no row is scored. A wrong command line also ends with 2 |
+| 3 | none of these, but a scored row is OPEN, MARKED or not determined |
+| 4 | stopped: a wrong file, hash, record or gas constant |
+
+NO PASS counts as "not a pass" exactly like a MISS and never ends with 0. **Only an output with the final `scored rows` line is a result.** A 1 without that line is an error, not a MISS.
+
+**A stop gives no result and is never counted as a pass.** With C2 to C4 this includes a record without `w`, `stage_f1_solve` or `time` (script line 222), and, with the key on, a cut counter that is not finite after stage 3 of an accepted step (line 278). The first comes before any row is printed. The second can come after the rows of other runs were printed; those rows are no result either.
+
 ## The final rule for the scales
 
 DR line 24, word for word:
 
-> - No tuning between runs. **All three of us agree to a line's texts before any scored run of that line, and those texts do not change after its first scored run** (R section 4). One exception is K1's vertical-momentum row, under the conditions in O34. *(Xinyue 1798335184.)* A second exception, for C2-C4 only: the own (normal) scale of the mass, E + P and K2 rows, as defined in line 280. It was fixed before any K1 or K2 value of C2-C4 was computed. C5 rows already scored keep their result.
+> - No tuning between runs. **All three of us agree to a line's texts before any scored run of that line, and those texts do not change after its first scored run** (R section 4). One exception is K1's vertical-momentum row, under the conditions in O34. *(Xinyue 1798335184.)* A second exception, for C2-C4 only: the own (normal) scale of the mass, E + P and K2 rows, as defined in line 280. It was fixed before any K1 or K2 value of C2-C4 was computed. The closed-end E + P sentence in line 280 is also an exception, for C2-C4 only. C5 rows already scored keep their result.
 
 DR line 280, word for word:
 
-> - **Where two scales both decide a row:** pass on both scales is a pass; pass on the sound-speed scale with a miss on the case's own scale is OPEN; a miss on the sound-speed scale is a miss, even if the own scale passes. For vertical momentum, only the one scale named in this section for each case or deck decides; a second scale printed beside it changes no outcome. **The own (normal) scale for vertical momentum is one number per step:** the sum over cells of |m1_i| dz before the step, plus, for each wall, the absolute value of its impulse over the whole step, plus the absolute value of the gravity impulse over the whole step. Each impulse is first summed with its signs over stages (weights 1/6, 1/6 and 2/3) and columns, a wall's explicit and implicit parts together; the walls are never netted. The scales for horizontal momentum do not change. In C2-C4, the other rows judged on their own (normal) scale (mass, E + P and K2) also have one scale per step: the absolute values of the row's own quantity in the cells before the step, plus the export through each column end. For E + P, E and P are added in each cell before the absolute value is taken. Each end's export is summed with its signs over stages and columns before its absolute value is taken; the two ends are added, never netted. C5 rows already scored are not scored again.
+> - **Where two scales both decide a row:** pass on both scales is a pass; pass on the sound-speed scale with a miss on the case's own scale is OPEN; a miss on the sound-speed scale is a miss, even if the own scale passes. For vertical momentum, only the one scale named in this section for each case or deck decides; a second scale printed beside it changes no outcome. **The own (normal) scale for vertical momentum is one number per step:** the sum over cells of |m1_i| dz before the step, plus, for each wall, the absolute value of its impulse over the whole step, plus the absolute value of the gravity impulse over the whole step. Each impulse is first summed with its signs over stages (weights 1/6, 1/6 and 2/3) and columns, a wall's explicit and implicit parts together; the walls are never netted. The scales for horizontal momentum do not change. In C2-C4, the other rows judged on their own (normal) scale (mass, E + P and K2) also have one scale per step: the absolute values of the row's own quantity in the cells before the step, plus the export through each column end. For E + P, E and P are added in each cell before the absolute value is taken. Each end's export is summed with its signs over stages and columns before its absolute value is taken; the two ends are added, never netted. In C2-C4, if gas crosses a closed column end in any accepted step of a run, that run's E + P row is OPEN instead of a pass or a miss, whatever its residual, because no export of P is defined there. NO PASS outcomes stay as they are, a floor that marks the run still adds MARKED, and the mass and K2 rows are not affected. This does not apply to a run with a value that is not finite in its starting state or in any accepted step: in C2-C4 all its scored K1 and K2 rows read NO PASS, not finite, with or without a crossing or a cut step, and a floor that marks the run still adds MARKED. No K1 or K2 value is formed or reported for such a run, even where line 22 asks for it. For a closure-on run this outcome counts against the closure exactly as a miss does; for C3's closure-off arm its meaning stays as in line 22. C5 rows already scored are not scored again.
+
+## Runs that are not finite (C2 to C4)
+
+DR line 280 above. The test is `run.finite`, script lines 245-250. `main()` reads it at line 530, before any residual, scale or sum is formed.
+
+**In the test:** `start_u`, `start_w` and `floor_reference` (mass, energy and pressure times volume at the start); and of every accepted step `dt`, `time`, `u`, `w`, `stage_u`, `stage_f1` on all faces and, with the key on, `stage_f1_solve`. Attempts that were rejected do not count.
+
+**Left out.** RUN = `notes/454_phase1_contacts/run.py` at XinyueWang05/snapy `04253071dc96c288b1d8708df6e1c89e68d34127`, the recorder of these runs. EF = `src/eos/ef_status.hpp` at the prototype `f3ced0af4fbdfe593174af89bb7ae1f2b8123c47`.
+
+| Left out | Reason | Code |
+|---|---|---|
+| the solve's own fluxes, `stage_f1_solve`, with the key off | never filled: there is no solve, and the recorder writes NaN everywhere | RUN 164-165 |
+| the cut counters, `stage_net_flux_stats` | with the key off never filled, NaN everywhere. With the key on they are sums and a maximum of whole numbers, kept up over the stages; a value that is not finite after stage 3 of an accepted step stops the script | RUN 155-156; script 278 |
+| the floor records other than `floor_reference` | +inf and NaN are marks there, such as "no scale" and "not recorded", not values of the run. The script uses these records only to decide whether a floor is exempt | EF 82-83, 125-126, 145-147, 329-339, 345-346, 371-384, 412-416; script 291-314 |
+
+What a mark in a floor record does: if it is in an entry that decides the exemption, the floor is not exempt and the run reads MARKED. Other marks change nothing. One is always there: for a floor on an energy or a pressure, entry 1 of `floor_steps` is NaN (EF 125-126), and such a floor can still be exempt by entry 2.
+
+**Gravity** is not in the test either. It is a run setting, read from the deck, not a value of the starting state or of a step.
+
+**Order of the work.** The real C2 to C4 files were opened before the final script commit, comparing only whether each run counts as finite with and without `w`, `stage_f1_solve` and the inner faces of `stage_f1`. The two readings agreed in all 126 runs, the exclusions did not change afterwards, and no K1 or K2 value was computed. `time` and `floor_reference` were added to the test after that comparison, from the code.
+
+**Count after the script commit was pushed:** 28 C2, 84 C3 and 14 C4 runs checked; 0 have a value that is not finite in anything the test covers.
 
 ## The own scale of vertical momentum (m1)
 
@@ -57,7 +93,7 @@ The two sums used before, and what they would have given, are printed as informa
 
 ## Where the texts leave a choice
 
-DR lines 280 and 281 have since settled points 2 to 5 for m1, mass, E + P and K2.
+DR lines 280 and 281 have since settled points 2 to 5 for m1, mass, E + P and K2, and point 10 for C2 to C4.
 
 | # | Lines | Unclear | What the script does |
 |---|---|---|---|
@@ -70,5 +106,5 @@ DR lines 280 and 281 have since settled points 2 to 5 for m1, mass, E + P and K2
 | 7 | DR 282-288 | whether the C5 rows scored before (mass, m2, m3, E + P, K2) are to be repeated | computes only m1 for C5; `--c5-rows all` repeats the others |
 | 8 | DR 291 | C2, C3 and C4 files hold no gas constants | uses the `counterflow_uniform` values of DR 298-300, after the deck's species list was found to be exactly those gases and its `reference-state` `Tref` to be 0. **These constants are inferred from the deck, not read from the run files**; the output says so. It stops if a species of the deck sets `u0_R` (kintera 2.7.8 reads the field only there, `src/species.cpp:178`), or if the saved kintera version is not 2.7.8 |
 | 9 | DR 75, R 51 | a floor that is not exempt makes the step "not determined" and the run "marked" | prints both |
-| 10 | DR 79-80 | E + P if gas crosses a closed end | OPEN. C2 has g = 0, so its P is 0; its K1 rows are reported only |
+| 10 | DR 79-80, DR 280 | E + P if gas crosses a closed end | C2 to C4: a run that is not finite reads NO PASS, not finite; then a crossing in a run that ended early reads NO PASS, ended early; any other crossing reads OPEN, whatever the residual. A floor that marks the run adds MARKED in front. Any gas flux at a closed end that is not zero, in an accepted step, is a crossing; there is no threshold. The largest one is printed as information. If all saved values are finite but the ratio of residual to scale is not, the row stays a miss (C3 with the closure off: NO PASS, not finite). C5 tests for a miss first, as before, and only then for a crossing. C2 has open ends and g = 0, so its P is 0; its K1 rows are reported only |
 | 11 | R 45 | which gases are condensable | H2O only, as in C5 |
