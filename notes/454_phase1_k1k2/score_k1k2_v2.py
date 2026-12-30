@@ -28,8 +28,8 @@ one only: OPEN, not a pass (the detail agreed for C5).
 usage: python -I score_k1k2_v2.py --check-only [--c2 RUNS LIST] [--c3 RUNS LIST] [--c4 RUNS LIST] [--c5 RUNS LIST]
        python -I score_k1k2_v2.py --scored ... [--c5-rows m1|all]
 LIST has "sha256  run/file" lines. --check-only stops before any conserved quantity is formed.
-exit:  0 every scored row passes, 1 a row misses, 2 none misses but a run is missing or ended early, 3 none of these but
-       a row is open, marked or not determined, 4 stopped: a wrong file, hash, record or gas constant
+exit:  0 every scored row passes, 1 a row misses, 2 none misses but a run is missing, ended early or not finite, 3 none of
+       these but a row is open, marked or not determined, 4 stopped: a wrong file, hash, record or gas constant
 """
 import argparse
 import collections
@@ -263,7 +263,7 @@ class Run:
             self.rk[s] = w2
         y = np.concatenate([1 - self.start_w[5:].sum(0, keepdims=True), self.start_w[5:]])
         gamma = 1 + np.tensordot(RU * np.array(self.gas["gas_inv_mu"]), y, 1) / np.tensordot(self.gas["gas_cv0"], y, 1)
-        self.mass0 = fsum(gases(self.start_u).sum(0) * self.vol)
+        self.mass0 = self.fsum(gases(self.start_u).sum(0) * self.vol)
         self.mc = self.mass0 * float(np.sqrt(gamma * self.start_w[4] / self.start_w[0]).min())
         stats = np.stack([q["stage_net_flux_stats"][:, -1] for q in b])  # after stage 3, every block (DR 74, 281)
         need(not self.key or np.isfinite(stats[:, self.ok]).all(), f"{self.name}: key on, but the cut counters are not recorded")
@@ -294,7 +294,7 @@ class Run:
                         bad.add(int(k))
             if ref is not None:  # R 57
                 whole = self.mass0 if ref == 0 and self.line == "C5" else sum(float(q["floor_reference"][ref]) for q in b)
-                amount = fsum(*(q["floor_amounts"][self.ok][:, :, cols] for q in b))
+                amount = self.fsum(*(q["floor_amounts"][self.ok][:, :, cols] for q in b))
                 if not (whole > 0 and amount / whole <= F3_LIMIT * len(self.ok)):
                     bad |= {int(k) for n, k in enumerate(self.ok) if counts[n][:, cols].any()}
             if bad:
@@ -303,6 +303,15 @@ class Run:
                 self.exempt.update({k: self.marks.pop(k) for k in names if k in self.marks})
         hard = [FLOORS.index(k) for k in self.marks if not any(k in q[0] for q in F3.values())]
         self.floored |= {int(k) for n, k in enumerate(self.ok) if counts[n][:, hard].any()}
+
+    def fsum(self, *q):
+        """fsum; in C2 to C4 a sum in which +inf and -inf meet is nan, not an error. Such a run is not finite."""
+        try:
+            return fsum(*q)
+        except ValueError:
+            if self.line == "C5":
+                raise
+            return math.nan
 
     def largest_crossing(self):
         """The largest |flux| of one gas or of all gases together at an end, kg/(m2 s), accepted steps. For information only."""
@@ -325,7 +334,7 @@ class Run:
 
     def plain(self, what):
         """[(step, residual, {reading: scale})] of every row but m1."""
-        out, before = [], self.start_u
+        out, before, fsum = [], self.start_u, self.fsum
         for k in self.ok:
             p0, p1 = ([q * self.vol for q in self.parts(what, u)] for u in (before, self.u[k]))
             ex, ends = [], [[], []]
@@ -360,7 +369,7 @@ class Run:
 
     def m1(self):
         """The same for vertical momentum, DR 59-67 and section 11. Summed over all columns and blocks."""
-        out, before = [], self.start_u
+        out, before, fsum = [], self.start_u, self.fsum
         for k in self.ok:
             dt, u_in, gravity, bottom, top, sides = self.dt[k], before, [], [], [], []
             for s, (w0, w1, w2) in enumerate(RK3):
@@ -419,16 +428,18 @@ def judge(run, rows, scored, what=""):
     state = decide({k: v <= LIMIT for k, (v, _) in worst.items() if not k.startswith(INFO)}) if worst else "pass"
     if not scored:
         return worst, "reported" + (f", {n} steps not determined" if n else ""), n
-    if state == "MISS" and bad and run.line == "C3" and not run.closure:
+    if run.line != "C5" and not run.finite:  # agreed text for DR 280: every scored row, with or without a crossing
         state = "NO PASS, not finite"  # DR 22
-    elif what == "E+P" and run.crossed and run.line != "C5" and run.finite and not bad:  # C2 to C4, agreed text for DR 280
+    elif state == "MISS" and bad and run.line == "C3" and not run.closure:
+        state = "NO PASS, not finite"  # DR 22
+    elif what == "E+P" and run.crossed and run.line != "C5" and not bad:  # C2 to C4, agreed text for DR 280
         state = "NO PASS, ended early" if run.early else CLOSED_END
     elif state != "MISS":
         if n:
             state = f"NOT DETERMINED, {n} steps"  # DR 73-75
         elif run.early:
             state = "NO PASS, ended early"  # DR 22
-        elif what == "E+P" and run.crossed:  # C5, and a run that is not finite
+        elif what == "E+P" and run.crossed:  # C5
             state = CLOSED_END  # DR 80
     if run.marks:  # R 51, 66
         state = "MARKED" if state == "pass" else "MARKED+" + state

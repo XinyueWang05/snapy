@@ -580,16 +580,56 @@ def test_a_crossing_in_a_c3_run_that_is_not_finite_is_no_pass(tmp_path, taken):
     assert run.crossed and run.scored["K1"] and out["E+P"] == "NO PASS, not finite"
 
 
+NOT_FINITE = "NO PASS, not finite"
+
+
 @pytest.mark.parametrize("line,row,taken", [("C3", 4, None), ("C4", 4, None), ("C4", 4, 8), ("C4", 2, None)], ids=["c3", "c4", "c4-early", "c4-only-m2"])
-def test_a_crossing_in_a_run_that_is_not_finite_stays_a_miss(tmp_path, line, row, taken):
+def test_a_crossing_in_a_run_that_is_not_finite_is_no_pass(tmp_path, line, row, taken):
     """Agreed text for DR 280: closure on, a value that is not finite after step 5, a crossing in step 7. In the last case only m2 is not finite."""
     out, run = score(fake(tmp_path, line, wind=0.0 if line == "C3" else -0.1, taken=taken, inject=[(5, row, np.nan)], **LEAK))
-    assert run.crossed and not run.finite and out["E+P"] == "MISS"
+    assert run.crossed and not run.finite and set(out.values()) == {NOT_FINITE}
 
 
 def test_a_crossing_and_a_floor_in_a_run_that_is_not_finite(tmp_path):
     out, _ = score(fake(tmp_path, "C4", floor=(4, "temperature", 1.0), inject=[(5, 4, np.nan)], **LEAK))
-    assert out["E+P"] == "MARKED+MISS"
+    assert set(out.values()) == {"MARKED+" + NOT_FINITE}
+
+
+@pytest.mark.parametrize("line,closure", [("C3", "on"), ("C3", "off"), ("C4", "on")])
+@pytest.mark.parametrize("crossing", [True, False], ids=["crossing", "none"])
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_one_value_that_is_not_finite_decides_every_scored_row(tmp_path, line, closure, crossing, value):
+    """Only m2 is not finite. The other rows are inside the limit."""
+    out, run = score(fake(tmp_path, line, closure=closure, wind=0.0 if line == "C3" else -0.1, inject=[(5, 2, value)], flow=THROUGH(6, 1e-3) if crossing else ()))
+    assert run.crossed == crossing and set(out.values()) == {NOT_FINITE}
+    res = [abs(r) / s["own"] for _, r, s in run.plain("E+P")]
+    assert max(res) <= S.LIMIT
+
+
+@pytest.mark.parametrize("step", [5, 20])
+@pytest.mark.parametrize("inject", [[(6, np.inf)], [(0, -np.inf)], [(0, np.inf), (6, -np.inf)], [(4, np.inf)]], ids=["vapour", "dry", "both", "energy"])
+def test_infinite_values_do_not_stop_the_script(tmp_path, step, inject):
+    out, _ = score(fake(tmp_path, "C4", inject=[(step, row, value) for row, value in inject]))
+    assert set(out.values()) == {NOT_FINITE}
+
+
+def test_infinite_densities_in_a_full_set(tmp_path):
+    """C4 with a D run and a P run that are infinite: the script ends, P stays reported, nothing is a pass that should not be."""
+    for seed in (1, 2):
+        fake(tmp_path, "C4", rule="off", closure="off", seed=seed, inject=[(5, 6, np.inf)] if seed == 1 else ())
+        for rule in "DPB":
+            for closure in ("on", "off"):
+                fake(tmp_path, "C4", rule=rule, closure=closure, seed=seed, inject=[(5, 6, np.inf)] if seed == 1 and rule != "B" else ())
+    q = subprocess.run([sys.executable, "-I", SCRIPT, "--scored", *listing(tmp_path, "C4")], capture_output=True, text=True, timeout=120)
+    assert "Traceback" not in q.stderr and q.returncode == 2
+    assert "scored rows 12: {'NO PASS, not finite': 6, 'pass': 6}; not a pass: 6; missing: 0" in q.stdout
+    rows = [x for x in q.stdout.splitlines() if x.startswith("K") and " | C4-P-on-" in x]
+    assert len(rows) == 14 and all(x.split(" | ")[-1].startswith("reported") for x in rows)
+
+
+def test_c5_runs_that_are_not_finite_are_not_changed(tmp_path):
+    out, run = score(fake(tmp_path, "C5", "jupiter_crm_dry_small", g=-22.0, inject=[(5, 4, np.nan)]))
+    assert not run.finite and out["E+P"] == "MISS" and out["mass"] == "pass"
 
 
 def test_c5_rows_with_a_crossing_are_not_changed(tmp_path):
