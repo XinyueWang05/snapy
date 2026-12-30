@@ -240,6 +240,7 @@ class Run:
         self.start_u, self.start_w, self.u, self.stage_u = (join(k) for k in ("start_u", "start_w", "u", "stage_u"))
         self.f1 = join("stage_f1")[..., [0, -1]]  # [K, 3, variables, nx2, 2]
         self.crossed = self.closed and bool(np.any(self.f1[self.ok][:, :, [0, *range(5, self.f1.shape[2])]]))
+        self.finite = all(bool(np.isfinite(q).all()) for q in (self.start_u, self.u[self.ok], self.stage_u[self.ok], self.f1[self.ok]))
         self.f2 = None
         if "stage_f2_ends" in b[0]:  # the two outer ends: [K, 3, variables, 2, nx1]
             self.f2 = np.concatenate([b[0]["stage_f2_ends"][..., 0, :1, :], b[-1]["stage_f2_ends"][..., 0, 1:, :]], -2)
@@ -420,14 +421,14 @@ def judge(run, rows, scored, what=""):
         return worst, "reported" + (f", {n} steps not determined" if n else ""), n
     if state == "MISS" and bad and run.line == "C3" and not run.closure:
         state = "NO PASS, not finite"  # DR 22
-    elif what == "E+P" and run.crossed and run.line != "C5":  # C2 to C4, agreed text for DR 280: whatever the residual
+    elif what == "E+P" and run.crossed and run.line != "C5" and run.finite and not bad:  # C2 to C4, agreed text for DR 280
         state = "NO PASS, ended early" if run.early else CLOSED_END
     elif state != "MISS":
         if n:
             state = f"NOT DETERMINED, {n} steps"  # DR 73-75
         elif run.early:
             state = "NO PASS, ended early"  # DR 22
-        elif what == "E+P" and run.crossed:  # C5
+        elif what == "E+P" and run.crossed:  # C5, and a run that is not finite
             state = CLOSED_END  # DR 80
     if run.marks:  # R 51, 66
         state = "MARKED" if state == "pass" else "MARKED+" + state

@@ -555,7 +555,7 @@ E_ONLY = dict(inject=[(7, 4, 1e3)])  # a large error of E + P without a crossing
 def test_a_crossing_with_a_large_residual_is_open(tmp_path):
     """Agreed text for DR 280. Mass, K2 and momentum of the same run are not affected."""
     out, run = score(fake(tmp_path, "C4", **LEAK))
-    assert run.crossed and S.judge(run, run.plain("E+P"), True)[1] == "MISS"  # the residual alone
+    assert run.crossed and np.isfinite(run.u).all() and S.judge(run, run.plain("E+P"), True)[1] == "MISS"  # the residual alone
     only(out, **{"E+P": CLOSED})
 
 
@@ -578,6 +578,18 @@ def test_a_crossing_in_a_run_that_ended_early_is_no_pass(tmp_path):
 def test_a_crossing_in_a_c3_run_that_is_not_finite_is_no_pass(tmp_path, taken):
     out, run = score(fake(tmp_path, "C3", closure="off", wind=0.0, taken=taken, inject=[(5, 4, np.nan)], **LEAK))
     assert run.crossed and run.scored["K1"] and out["E+P"] == "NO PASS, not finite"
+
+
+@pytest.mark.parametrize("line,row,taken", [("C3", 4, None), ("C4", 4, None), ("C4", 4, 8), ("C4", 2, None)], ids=["c3", "c4", "c4-early", "c4-only-m2"])
+def test_a_crossing_in_a_run_that_is_not_finite_stays_a_miss(tmp_path, line, row, taken):
+    """Agreed text for DR 280: closure on, a value that is not finite after step 5, a crossing in step 7. In the last case only m2 is not finite."""
+    out, run = score(fake(tmp_path, line, wind=0.0 if line == "C3" else -0.1, taken=taken, inject=[(5, row, np.nan)], **LEAK))
+    assert run.crossed and not run.finite and out["E+P"] == "MISS"
+
+
+def test_a_crossing_and_a_floor_in_a_run_that_is_not_finite(tmp_path):
+    out, _ = score(fake(tmp_path, "C4", floor=(4, "temperature", 1.0), inject=[(5, 4, np.nan)], **LEAK))
+    assert out["E+P"] == "MARKED+MISS"
 
 
 def test_c5_rows_with_a_crossing_are_not_changed(tmp_path):
