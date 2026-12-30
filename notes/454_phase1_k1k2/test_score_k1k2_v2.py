@@ -163,6 +163,8 @@ def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=Non
             q.update(x1f=np.arange(n1 + 1) * dz, x2f=np.arange(cols.start, cols.stop + 1) * dy, x3f=np.array([0.0, 1.0]))
         else:
             q.pop("stage_f2_ends")
+            solve = np.full((K, 3, 2, 1, nx2, n1 + 1), np.nan if rule == "off" else 0.0)  # as the recorder leaves it with the key off
+            q.update(w=np.repeat(w[None, :, None], K, 0), stage_f1_solve=solve)
         np.savez(os.path.join(path, "run.npz" if nb == 1 else f"run-block{b}.npz"), **q)
         blocks.append(q)
     walls2 = "reflecting" if deck.startswith("straka") else "periodic"
@@ -773,6 +775,81 @@ def test_c5_with_a_time_step_that_is_not_finite_is_not_changed(tmp_path, monkeyp
     edit_run(fake(tmp_path, "C5", "jupiter_crm_dry_small", g=-22.0), "dt", value, at=4)
     with pytest.raises(error, match=text):
         run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C5"), "--c5-rows", "all")
+
+
+SAVED = {"w": (4, 0, 0, 100), "stage_f1": (1, 4, 0, 0, 100), "stage_f1_solve": (1, 0, 0, 0, 100), "time": ()}  # one entry of a step; an inner face
+
+
+@pytest.mark.parametrize("line,closure", [("C2", "on"), ("C3", "on"), ("C3", "off"), ("C4", "on")])
+@pytest.mark.parametrize("key", SAVED)
+@pytest.mark.parametrize("step,value,floor", [(5, np.inf, (4, "temperature", 1.0)), (20, np.nan, None)], ids=["step5-marked", "last"])
+def test_a_saved_value_that_k1_and_k2_do_not_use(tmp_path, monkeypatch, capsys, line, closure, key, step, value, floor):
+    """Agreed reading of DR 280: any value of an accepted step. Everything K1 and K2 use is finite."""
+    path = fake(tmp_path, line, closure=closure, wind={"C2": -4.0, "C3": 0.0, "C4": -0.1}[line], g=0.0 if line == "C2" else -10.0, floor=floor)
+    edit_run(path, key, value, at=(step - 1, *SAVED[key]))
+    code, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, line))
+    marked = "MARKED+" if floor else ""
+    assert code == 2
+    if line == "C2":
+        assert out.pop("H2O") == marked + NOT_FINITE and set(out.values()) == {"reported, not finite"}
+    else:
+        only_not_finite(text, out, marked)
+
+
+@pytest.mark.parametrize("key", SAVED)
+def test_saved_values_of_a_rejected_attempt_do_not_count(tmp_path, monkeypatch, capsys, key):
+    path = fake(tmp_path, "C4", taken=8)
+    want = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C4"))
+    edit_run(path, key, np.nan, at=(8, *SAVED[key]))
+    assert run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C4")) == want and set(want[2].values()) == {"NO PASS, ended early", "reported"}
+
+
+def test_the_solve_that_the_recorder_does_not_fill_does_not_count(tmp_path, monkeypatch, capsys):
+    """With the key off every entry of stage_f1_solve is NaN by design. w still counts there."""
+    path = fake(tmp_path, "C4", rule="off", closure="off")
+    with np.load(os.path.join(path, "run.npz")) as f:
+        assert np.isnan(f["stage_f1_solve"]).all()
+    assert "not finite" not in run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C4"))[1]
+    edit_run(path, "w", np.nan, at=(4, *SAVED["w"]))
+    assert "| reported, not finite" in run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C4"))[1]
+
+
+@SETS
+def test_the_reference_of_the_floor_record_is_a_starting_value(tmp_path, monkeypatch, capsys, line, closure):
+    """Mass, energy and pressure times volume at the start. No floor acts."""
+    edit_run(fake(tmp_path, line, closure=closure, wind=0.0 if line == "C3" else -0.1), "floor_reference", np.nan, at=1)
+    only_not_finite(*run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, line))[1:])
+
+
+def test_marks_in_the_floor_record_do_not_count(tmp_path, monkeypatch, capsys):
+    """The recorder writes inf for "no scale" and NaN for "cannot be scaled" there: such a floor is not exempt, so MARKED, as before."""
+    path = fake(tmp_path, "C4", floor=(4, "w_pressure", 1e-15))
+    i = S.FLOORS.index("w_pressure")
+    edit_run(path, "floor_steps", np.nan, at=(3, i, 1))
+    edit_run(path, "floor_steps", np.inf, at=(3, i, 2))
+    code, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C4"))
+    assert "not finite" not in text and out["mass"] == "MARKED"
+
+
+def test_c5_does_not_look_at_these_arrays(tmp_path, monkeypatch, capsys):
+    path = fake(tmp_path, "C5", "jupiter_crm_dry_small", g=-22.0)
+    args = ("--scored", *listing(tmp_path, "C5"), "--c5-rows", "all")
+    want = run_main(monkeypatch, capsys, *args)
+    edit_run(path, "time", np.nan, at=19)
+    edit_run(path, "floor_reference", np.nan, at=1)
+    edit_run(path, "stage_f1", np.nan, at=(19, 1, 4, 0, 0, 8))
+    listing(tmp_path, "C5")
+    assert run_main(monkeypatch, capsys, *args) == want and set(want[2].values()) == {"pass", "reported"}
+
+
+@pytest.mark.parametrize("key", ["w", "stage_f1_solve", "time"])
+def test_a_record_without_these_arrays_stops(tmp_path, monkeypatch, capsys, key):
+    name = os.path.join(fake(tmp_path, "C4"), "run.npz")
+    with np.load(name) as f:
+        q = {k: f[k] for k in f.files if k != key}
+    np.savez(name, **q)
+    with pytest.raises(S.Stop, match="arrays are missing"):
+        run_main(monkeypatch, capsys, "--check-only", *listing(tmp_path, "C4"))
 
 
 def exit_set(root, first, second=None):

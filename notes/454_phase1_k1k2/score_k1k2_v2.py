@@ -218,6 +218,7 @@ class Run:
         want = {"start_u", "start_w", "stage_u", "stage_f1", "u", "dt", "redo", "stage_net_flux_stats", "floor_counts", "floor_steps",
                 "floor_partial", "floor_amounts", "floor_reference"} | ({"x1f", "x2f", "x3f", *GAS[self.deck]} if self.line == "C5" else set())
         want |= {"stage_f2_ends"} if self.x2_walls else set()
+        want |= {"w", "stage_f1_solve", "time"} if self.line != "C5" else set()  # for the finite test
         need(want <= set(q.files), f"{name}: arrays are missing: {sorted(want - set(q.files))}")
         if self.line == "C5":  # DR 291: equal exactly, not within a tolerance
             for field, value in GAS[self.deck].items():
@@ -241,8 +242,12 @@ class Run:
         self.start_u, self.start_w, self.u, self.stage_u = (join(k) for k in ("start_u", "start_w", "u", "stage_u"))
         self.f1 = join("stage_f1")[..., [0, -1]]  # [K, 3, variables, nx2, 2]
         self.crossed = self.closed and bool(np.any(self.f1[self.ok][:, :, [0, *range(5, self.f1.shape[2])]]))
-        self.finite = all(bool(np.isfinite(q).all()) for q in
-                          (self.start_u, self.start_w, self.dt[self.ok], self.u[self.ok], self.stage_u[self.ok], self.f1[self.ok]))
+        saved = [self.start_u, self.start_w, self.dt[self.ok], self.u[self.ok], self.stage_u[self.ok], self.f1[self.ok]]
+        if self.line != "C5":  # DR 280: any value of an accepted step, also where K1 and K2 do not use it
+            # with the key off the recorder has no solve to save and fills stage_f1_solve with NaN (454_phase1_contacts/run.py 164-165)
+            saved += [join(k)[self.ok] for k in ("w", "stage_f1", "stage_f1_solve") if self.key or k != "stage_f1_solve"]
+            saved += [b[0]["time"][self.ok], b[0]["floor_reference"]]  # one block; the other floor records use inf and NaN as marks
+        self.finite = all(bool(np.isfinite(q).all()) for q in saved)
         self.f2 = None
         if "stage_f2_ends" in b[0]:  # the two outer ends: [K, 3, variables, 2, nx1]
             self.f2 = np.concatenate([b[0]["stage_f2_ends"][..., 0, :1, :], b[-1]["stage_f2_ends"][..., 0, 1:, :]], -2)
