@@ -51,9 +51,12 @@ def wall(u, X, h, side, gas):
 
 def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=None, g=-10.0, wind=-0.1, m2=0.0, end_dE=None,
          side=0.0, swap=0.0, inject=(), cut=None, floor=None, gas=None, edit=None, seed=0,
-         reference={"Tref": 0.0, "Pref": 100000.0}, edit_deck=None, swing=None):
+         reference={"Tref": 0.0, "Pref": 100000.0}, edit_deck=None, swing=None,
+         flow=(), minus=False):
     """Writes a run that conserves everything by construction.
     end_dE: in step 7 the implicit wall part is this times the explicit one, or one factor per stage;
+    flow: (row, bottom, top) in step 7, upward flux through the open ends in each stage, times dt as a part of the row's column sum;
+    minus: E is negative in the middle cells, -0.9 P;
     swing: "ends" or "starts" in step 7, an up and down motion of neighbouring cells, 60 m/s, with no net momentum; side: x2 wall flux of m1; swap: m1 moved from block 0 to 1 each stage;
     inject: (step, row, amount) added to a middle cell after the step; cut: (block, step, entry); floor: (step, name, ratio)."""
     rng = np.random.default_rng(seed)
@@ -82,6 +85,8 @@ def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=Non
     u[1], u[2] = w[0] * w[1], w[0] * w[2]
     u[4] = w[0] * np.tensordot(c, y, 1) * T + 0.5 * w[0] * (w[1] ** 2 + w[2] ** 2)
     pot = lambda rho: abs(g) * (rho * z + dz**2 / 12 * S.slope(rho, z))
+    if minus:
+        u[4, :, n1 // 4 : 3 * n1 // 4] = -0.9 * pot(u[ids].sum(0))[:, n1 // 4 : 3 * n1 // 4]
     done = steps if taken is None else taken
     K = done + (done < steps)
     stage_u, f1, f2 = np.zeros((K, 3, nv, nx2, n1)), np.zeros((K, 3, nv, nx2, n1 + 1)), np.zeros((K, 3, nv, nx2 + 1, n1))
@@ -108,6 +113,9 @@ def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=Non
             X[4, :, mid] -= (X[4] + pot(X[ids].sum(0))).sum(-1)
             F = np.zeros((nv, nx2, n1 + 1))
             F[1, :, 0], F[1, :, -1] = p[:, 0], p[:, -1]
+            for i, low, high in flow if k == 6 else ():
+                F[i, :, 0], F[i, :, -1] = (q[s] * np.abs(start[i]).sum(-1) * dz / dt for q in (low, high))
+                X[i, :, 1:-1] += (dt / dz / (n1 - 2) * (F[i, :, 0] - F[i, :, -1]))[:, None]
             G = np.zeros((nv, nx2 + 1, n1))
             G[1, 0], G[1, -1] = side, -2 * side
             if swap:
@@ -379,6 +387,112 @@ def test_two_sums_are_printed_and_decide_nothing(tmp_path):
     assert row.endswith("| pass") and "| own: " in row and "information only, two sums, smallest: " in row and "information only, two sums, largest: " in row
     assert "    information only: on the two sums m1 would read OPEN\n" in text
     assert "scored rows 1: {'pass': 1}; not a pass: 0" in text and "| D | 1 of 1 rows pass | {'pass': 1}" in text and code == 2  # 23 runs are missing
+
+
+def other_scale(run, k, what, cells="before", how="ends"):
+    """The single scale of mass, E+P and H2O at step k, written a second time; or a wrong one."""
+    u = {"before": run.start_u if k == 0 else run.u[k - 1], "after": run.u[k]}[cells]
+    rho, z, g = S.gases(u).sum(0), run.z, abs(run.g)
+    q = {"mass": [rho], "H2O": [u[-1]], "E+P": [u[4], g * rho * z + g * run.dx1**2 / 12 * S.slope(rho, z)]}[what]
+    total = sum((np.abs(q) if how == "apart" else np.abs(sum(q))[None]).sum(0).ravel() * run.vol.ravel())
+    out = np.zeros((3, 2))  # [stage, end]
+    for s in range(3):
+        for i, sign in ((0, -1), (-1, 1)):
+            f = run.f1[k, s, ..., i]
+            f = {"mass": S.gases(f).sum(0), "H2O": f[-1], "E+P": f[4]}[what]
+            out[s, i] = sign * (1 / 6, 1 / 6, 2 / 3)[s] * run.dt[k] * (f * run.a1).sum()
+    return total + {"net": abs(out.sum()), "stages": np.abs(out).sum()}.get(how, np.abs(out.sum(0)).sum())
+
+
+ROW = {"mass": 0, "E+P": 4, "H2O": 6}
+THROUGH = lambda row, a=0.5: [(row, (a, a, a), (a, a, a))]  # in at the bottom, out at the top
+FILL, DRAIN = (lambda row: [(row, (0.2, 0.2, 0.2), (0, 0, 0))]), (lambda row: [(row, (0, 0, 0), (0.2, 0.2, 0.2))])
+SIGNS = lambda row: [(row, (0.8, 0.0, -0.2), (0, 0, 0))]  # stage weights 1/6, 1/6, 2/3: the sum over the stages is zero
+
+
+def outcomes(run, what):
+    """The outcome of a row, scored as in main(), and what the two sums give."""
+    rows = run.plain(what)
+    new = S.judge(run, rows, True, what)[1]
+    old = run.two_sums(rows) if "own" in rows[0][2] else rows
+    return new, S.judge(run, old, True, what)[1]
+
+
+def other_between(tmp_path, what, low, high, run, **kw):
+    assert high > 1.02 * low
+    row, amount = ROW[what], S.LIMIT * math.sqrt(low * high) / run.vol[0, 0]
+    return outcomes(score(fake(tmp_path / "b", inject=[(7, row, amount)], **kw))[1], what)
+
+
+@pytest.mark.parametrize("what", ["mass", "E+P", "H2O"])
+@pytest.mark.parametrize("flow", [THROUGH, FILL, DRAIN, SIGNS], ids=["through", "fill", "drain", "signs"])
+def test_the_other_rows_have_the_agreed_scale(tmp_path, what, flow):
+    _, run = score(fake(tmp_path, "C2", g=0.0, wind=-4.0, flow=flow(ROW[what])))
+    for k, res, scales in run.plain(what):
+        low, high = (scales[S.INFO + "two sums, " + q] for q in ("smallest", "largest"))
+        assert set(scales) == {"own", S.INFO + "two sums, smallest", S.INFO + "two sums, largest"}
+        assert scales["own"] == pytest.approx(other_scale(run, k, what), rel=1e-12)
+        assert low <= scales["own"] * (1 + 1e-14) and scales["own"] <= high * (1 + 1e-14) and abs(res) < 1e-14 * scales["own"]
+
+
+@pytest.mark.parametrize("line,deck,kw", CASES, ids=IDS)
+def test_the_other_rows_in_closed_columns(tmp_path, line, deck, kw):
+    _, run = score(fake(tmp_path, line, deck, **kw))
+    for what in ("mass", "E+P") + (("H2O",) if len(run.gas["gas_u0"]) == 3 else ()):
+        for k, _, scales in run.plain(what):
+            assert scales["own"] == pytest.approx(other_scale(run, k, what), rel=1e-12)
+
+
+@pytest.mark.parametrize("what", ["mass", "E+P", "H2O"])
+def test_the_two_ends_are_added_not_netted(tmp_path, what):
+    """The same amount goes in and out: the net is zero. OPEN on the two sums is a pass."""
+    kw = dict(line="C2", g=0.0, wind=-4.0, flow=THROUGH(ROW[what]))
+    _, run = score(fake(tmp_path / "a", **kw))
+    assert other_between(tmp_path, what, other_scale(run, 6, what, how="net"), other_scale(run, 6, what), run, **kw) == ("pass", "OPEN")
+
+
+@pytest.mark.parametrize("what", ["mass", "E+P", "H2O"])
+def test_an_end_is_summed_over_the_stages_with_its_signs(tmp_path, what):
+    """In stage 1 in, in stage 3 out again. OPEN on the two sums is a miss."""
+    kw = dict(line="C2", g=0.0, wind=-4.0, flow=SIGNS(ROW[what]))
+    _, run = score(fake(tmp_path / "a", **kw))
+    assert other_between(tmp_path, what, other_scale(run, 6, what), other_scale(run, 6, what, how="stages"), run, **kw) == ("MISS", "OPEN")
+
+
+@pytest.mark.parametrize("what", ["mass", "E+P", "H2O"])
+@pytest.mark.parametrize("flow,want", [(DRAIN, "pass"), (FILL, "MISS")], ids=["drain", "fill"])
+def test_the_other_rows_take_the_cells_before_the_step(tmp_path, what, flow, want):
+    kw = dict(line="C2", g=0.0, wind=-4.0, flow=flow(ROW[what]))
+    _, run = score(fake(tmp_path / "a", **kw))
+    right, after = other_scale(run, 6, what), other_scale(run, 6, what, cells="after")
+    assert (after < right) == (want == "pass")
+    assert other_between(tmp_path, what, min(right, after), max(right, after), run, **kw)[0] == want
+
+
+def test_e_and_p_are_added_in_each_cell(tmp_path):
+    kw = dict(line="C4", minus=True)
+    good, run = score(fake(tmp_path / "a", **kw))
+    only(good)
+    assert other_between(tmp_path, "E+P", other_scale(run, 6, "E+P"), other_scale(run, 6, "E+P", how="apart"), run, **kw) == ("MISS", "OPEN")
+
+
+def test_horizontal_momentum_keeps_its_scales(tmp_path):
+    _, run = score(fake(tmp_path / "a", "C5", "jupiter_crm_dry_small", g=-22.0, m2=0.02))
+    assert set(run.plain("m2")[0][2]) == {"M c", "own, smallest", "own, largest"}
+    _, run = score(fake(tmp_path / "b", "C4"))
+    assert set(run.plain("m2")[0][2]) == {"M c"}
+
+
+def test_the_two_sums_of_k2_do_not_touch_the_exit_status(tmp_path):
+    """All 28 runs of C2. One is OPEN on the two sums and passes on the single scale."""
+    kw = dict(line="C2", g=0.0, wind=-4.0, flow=THROUGH(6))
+    _, run = score(fake(tmp_path / "a", **kw))
+    error = S.LIMIT * math.sqrt(other_scale(run, 6, "H2O", how="net") * other_scale(run, 6, "H2O")) / run.vol[0, 0]
+    for seed in range(28):
+        fake(tmp_path / "b", inject=[(7, 6, error)] if seed == 0 else (), **{**kw, "seed": seed})
+    code, text = call("--scored", *listing(tmp_path / "b", "C2"))
+    assert code == 0 and "scored rows 28: {'pass': 28}; not a pass: 0; missing: 0" in text
+    assert text.count("information only: on the two sums H2O would read OPEN\n") == 1 and text.count("on the two sums H2O would read pass\n") == 27
 
 
 STRAKA = dict(line="C5", deck="straka_key", wind=0.5, g=-9.8, side=30.0)

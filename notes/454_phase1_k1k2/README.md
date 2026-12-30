@@ -32,13 +32,24 @@ Agreed by Jiheng, Sihe (1798625812.154999) and Xinyue as an addition to the end 
 
 It alone decides m1 of C4 and `jupiter_crm_dry_small`. The two sums used before, and what they would have given, are printed as information only.
 
+## The own scale of mass, E + P and K2
+
+Agreed by Jiheng (1798625967.652629), Sihe (1798626112.328949) and Xinyue. **The DR commit above does not have it; the full SHA of the rule commit that holds it is still to be added here.**
+
+One number per step alone decides these rows:
+
+- the absolute values of the row's own quantity in the cells **before the step**, times the cell volume. For E + P, E and P are added in each cell first;
+- plus the absolute value of the export through the bottom end, plus that through the top end. Each export is first summed with its signs over the stages (weights 1/6, 1/6 and 2/3) and the columns. The two ends are added, never netted.
+
+The two sums used before, and what they would have given, are printed as information only. The horizontal momentum rows are not changed.
+
 ## Where the texts leave a choice
 
 | # | Lines | Unclear | What the script does |
 |---|---|---|---|
 | 1 | DR 26, R 43, R 45 | D gives the verdict, but every key-on run counts as scored, and C5 was scored for D, P and B | scores D only. P and B rows read "reported" and do not count in the exit status or in "not a pass"; the tally by rule still shows how they stand |
-| 2 | DR 279, DR 280, R 43 | cell values before or after the step | m1: before the step (single scale, below). Other rows: computes the smallest and the largest scale; if only one passes, the row is OPEN |
-| 3 | DR 279, DR 280, R 43 | absolute exports: per stage or per step, per column or per wall | m1: for each wall, the absolute value of its impulse summed with signs over the stages and columns of the step, explicit and implicit parts together. The walls are never netted. Other rows: smallest and largest, as in 2 |
+| 2 | DR 279, DR 280, R 43 | cell values before or after the step | m1, mass, E + P and K2: before the step (single scales, above). Horizontal momentum that is not zero at the start: computes the smallest and the largest scale; if only one passes, the row is OPEN |
+| 3 | DR 279, DR 280, R 43 | absolute exports: per stage or per step, per column or per wall | m1: for each wall, the absolute value of its impulse summed with signs over the stages and columns of the step, explicit and implicit parts together. The walls are never netted. Mass, E + P and K2: the same for the export through each end. Horizontal momentum that is not zero at the start: smallest and largest, as in 2 |
 | 4 | DR 279, DR 280, DR 288, R 43 | absolute gravity impulse: of the sum, or cell by cell and stage by stage | m1: the absolute value of the whole sum of the step |
 | 5 | DR 281 | names only `straka_key` for the x2 wall fluxes; `straka_single_key` has the same walls | adds them for both. A periodic side is no boundary in m1 |
 | 6 | DR 280 | pass on M c with a miss on the own scale is OPEN; the C5 script at `224fa71e1f04681171ae43a60c25ee580e00acb8` calls that a miss for m2 of `jupiter_crm_dry_small` | follows DR 280, only used with `--c5-rows all` |

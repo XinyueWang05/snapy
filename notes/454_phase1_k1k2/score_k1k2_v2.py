@@ -17,10 +17,13 @@ Scales. "M c" = initial total mass x smallest initial sound speed. The own scale
 (agreed text for the end of DR 280): the sum of |m1_i| dz before the step, plus for each wall the absolute value of its
 impulse over the whole step, plus the absolute value of the gravity impulse over the whole step. Each impulse is first
 summed with its signs over stages and columns, a wall's explicit and implicit parts together; the walls are never netted.
-The two sums used for m1 before that are printed as information only and decide nothing.
-For the other rows R's own scale does not say which cell values count (before or after the step) or how exports add up
-inside a step. Both ends are computed, "own, smallest" and "own, largest"; inside the limit on one only: OPEN, not a pass
-(the detail agreed for C5).
+The own scale of mass, E+P and K2 is one number per step too (agreed): the absolute values of the row's own quantity in the
+cells before the step, E and P added in each cell first, plus the absolute value of the export through the bottom end, plus
+that through the top end. Each export is first summed with its signs over stages and columns; the ends are never netted.
+The two sums used for these rows and for m1 before are printed as information only and decide nothing.
+Horizontal momentum that is not zero at the start keeps R's own scale read in two ways, "own, smallest" and "own, largest":
+R does not say which cell values count (before or after the step) or how exports add up inside a step. Inside the limit on
+one only: OPEN, not a pass (the detail agreed for C5).
 
 usage: python -I score_k1k2_v2.py --check-only [--c2 RUNS LIST] [--c3 RUNS LIST] [--c4 RUNS LIST] [--c5 RUNS LIST]
        python -I score_k1k2_v2.py --scored ... [--c5-rows m1|all]
@@ -318,16 +321,23 @@ class Run:
         out, before = [], self.start_u
         for k in self.ok:
             p0, p1 = ([q * self.vol for q in self.parts(what, u)] for u in (before, self.u[k]))
-            ex = []
+            ex, ends = [], [[], []]
             for s in range(3):
                 f = self.f1[k, s]
                 q = f[4] if what.startswith("E") else self.parts(what, f)[0]
                 ex.append(self.dt[k] * self.rk[s] * self.a1[:, None] * q * np.array([-1.0, 1.0]))
+                for i in (0, 1):  # bottom, top
+                    ends[i].append(ex[-1][:, i])
                 if self.f2 is not None:
                     ex += [self.dt[k] * self.rk[s] * self.a2 * q * np.array([[-1.0], [1.0]]) for q in self.parts(what, self.f2[k, s])]
             res = fsum(*p1, *(-q for q in p0), *ex)
             cells = [fsum(abs(sum(q))) for q in (p0, p1)] + [fsum(*(abs(x) for x in q)) for q in (p0, p1)]
             own = {"own, smallest": min(cells) + abs(fsum(*ex)), "own, largest": max(cells) + fsum(*(abs(q) for q in ex))}
+            if what not in ("m2", "m3"):  # one scale: cells before the step, each end's signed sum over the step, ends not netted
+                one = {"own": cells[0] + sum(abs(fsum(*q)) for q in ends)}
+                out.append((int(k), res, {**one, **{INFO + "two sums, " + q: own["own, " + q] for q in ("smallest", "largest")}}))
+                before = self.u[k]
+                continue
             mode = C5_SCALE.get((self.deck, what), "own")
             if what in ("m2", "m3") and (self.line == "C3" or not np.any(self.parts(what, self.start_u)[0])):  # R 43
                 mode = "only M c"
@@ -371,7 +381,7 @@ class Run:
 
     @staticmethod
     def two_sums(rows):
-        """The rows of m1 as they were judged before the single scale. For information only."""
+        """The rows as they were judged before the single scale. For information only."""
         return [(k, res, {"own, " + q: s[INFO + "two sums, " + q] for q in ("smallest", "largest")}) for k, res, s in rows]
 
 
@@ -487,8 +497,8 @@ def main():
             values = run.m1() if what == "m1" else run.plain(what)
             worst, out, _ = judge(run, values, scored, what)
             print(f"{head} | " + ("; ".join(f"{k}: {v!r} ({i})" for k, (v, i) in worst.items()) or "-") + f" | {out}")
-            if what == "m1" and M1_SCALE[run.deck] == "own":
-                print(f"    information only: on the two sums m1 would read {judge(run, run.two_sums(values), True, what)[1]}")
+            if what in ("mass", "E+P", "H2O") or (what == "m1" and M1_SCALE[run.deck] == "own"):
+                print(f"    information only: on the two sums {what} would read {judge(run, run.two_sums(values), True, what)[1]}")
             if scored:
                 count[out] += 1
             if counted:  # the tally shows all three rules
