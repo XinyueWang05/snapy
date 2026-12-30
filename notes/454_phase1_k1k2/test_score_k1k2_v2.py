@@ -547,6 +547,65 @@ def test_gas_through_a_closed_end_leaves_e_plus_p_open(tmp_path):
     assert S.judge(run, run.plain("E+P"), True, "E+P")[1].startswith("OPEN") and S.judge(run, run.plain("mass"), True, "mass")[1] == "pass"
 
 
+CLOSED = "OPEN, gas crosses a closed end: no export of P is defined"
+LEAK = dict(flow=[(6, (1e-3,) * 3, (0,) * 3)])  # vapour enters through the closed bottom end in step 7: its P has no export
+E_ONLY = dict(inject=[(7, 4, 1e3)])  # a large error of E + P without a crossing
+
+
+def test_a_crossing_with_a_large_residual_is_open(tmp_path):
+    """Agreed text for DR 280. Mass, K2 and momentum of the same run are not affected."""
+    out, run = score(fake(tmp_path, "C4", **LEAK))
+    assert run.crossed and S.judge(run, run.plain("E+P"), True)[1] == "MISS"  # the residual alone
+    only(out, **{"E+P": CLOSED})
+
+
+def test_a_large_residual_without_a_crossing_is_a_miss(tmp_path):
+    out, run = score(fake(tmp_path, "C4", **E_ONLY))
+    assert not run.crossed
+    only(out, **{"E+P": "MISS"})
+
+
+def test_a_crossing_and_a_floor_read_marked_and_open(tmp_path):
+    out, _ = score(fake(tmp_path, "C4", floor=(4, "temperature", 1.0), **LEAK))
+    assert out["E+P"] == "MARKED+" + CLOSED and out["mass"] == out["H2O"] == "MARKED"
+
+
+def test_a_crossing_in_a_run_that_ended_early_is_no_pass(tmp_path):
+    assert score(fake(tmp_path, "C4", taken=8, **LEAK))[0]["E+P"] == "NO PASS, ended early"
+
+
+@pytest.mark.parametrize("taken", [None, 8])
+def test_a_crossing_in_a_c3_run_that_is_not_finite_is_no_pass(tmp_path, taken):
+    out, run = score(fake(tmp_path, "C3", closure="off", wind=0.0, taken=taken, inject=[(5, 4, np.nan)], **LEAK))
+    assert run.crossed and run.scored["K1"] and out["E+P"] == "NO PASS, not finite"
+
+
+def test_c5_rows_with_a_crossing_are_not_changed(tmp_path):
+    """C5 keeps the order it was scored with: a miss first."""
+    kw = dict(line="C5", deck="jupiter_crm_dry_small", g=-22.0)
+    out, run = score(fake(tmp_path / "a", flow=[(0, (1e-3,) * 3, (0,) * 3)], **kw))
+    assert run.crossed and out["E+P"] == "MISS"
+    out, run = score(fake(tmp_path / "b", flow=THROUGH(0, 1e-3), **kw))
+    assert run.crossed and out["E+P"] == CLOSED
+
+
+def test_the_size_of_a_crossing_is_printed_as_information_only(tmp_path):
+    """All 14 runs of C4: one D run and one P run have a crossing."""
+    for seed in (1, 2):
+        fake(tmp_path, "C4", rule="off", closure="off", seed=seed)
+        for rule in "DPB":
+            for closure in ("on", "off"):
+                leak = LEAK if seed == 1 and rule != "B" and closure == "on" else {}
+                path = fake(tmp_path, "C4", rule=rule, closure=closure, seed=seed, **leak)
+                if leak and rule == "D":
+                    size = np.abs(np.load(os.path.join(path, "run.npz"))["stage_f1"][6, :, 6, 0, 0, 0]).max()
+    code, text = call("--scored", *listing(tmp_path, "C4"))
+    assert code == 3 and "'pass': 11" in text and f"'{CLOSED}': 1" in text and "not a pass: 1; missing: 0" in text
+    assert text.count("largest gas flux at a closed end") == 1
+    value = text.split("    information only: largest gas flux at a closed end in an accepted step: ")[1].split(" kg/(m2 s)\n")[0]
+    assert float(value) == size > 0
+
+
 def test_two_scales():
     """DR 280, all combinations; and one scale read two ways."""
     f = lambda mc, low, high: S.decide({"M c": mc, "own, smallest": low, "own, largest": high})

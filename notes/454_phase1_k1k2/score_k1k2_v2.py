@@ -2,7 +2,7 @@
 """K1 and K2 on the saved C2, C3, C4 and key-on C5 runs (#454 study, phase 1), K1's vertical momentum (m1) included.
 Reads files only; it never steps snapy. Successor of notes/454_phase1_c5/score_k1k2.py at 224fa71e1f04681171ae43a60c25ee580e00acb8.
 
-DR = rule-draft-454-v2.md at jihenghu/snapy dddf761131e0b17b4fa3c2871e979a7bb96b843d (sections 1, 2, 5 and 11).
+DR = rule-draft-454-v2.md at jihenghu/snapy (sections 1, 2, 5 and 11). README.md here names its commit and SHA-256.
 R  = rule-text-454.md at cshsgy/snapy ae3ac6e2e5a21eef3dceb389e402932ffe7aac5c (K1: line 43, K2: line 45, floors: 47-62).
 
 What is scored (R 43, R 45):   K1                                        K2 (H2O)
@@ -70,6 +70,7 @@ C5_SCALE = {("counterflow_uniform", "m2"): "M c", ("counterflow_uniform", "m3"):
             ("jupiter_crm_dry_small", "m2"): "both"}  # agreed for C5 before; "both" is judged by DR 280
 VAPOUR = 6  # row of H2O in C2, C3, C4 and counterflow_uniform
 INFO = "information only, "
+CLOSED_END = "OPEN, gas crosses a closed end: no export of P is defined"
 FLOORS = ("nan density temperature species species_roundoff w_density w_pressure w_species forcing dry_clamp "
           "face_density face_pressure face_species species_clamp").split()
 # the floor types that F3 can exempt: columns, table, entry of the largest per-step ratio, entry with the cells that have
@@ -302,6 +303,11 @@ class Run:
         hard = [FLOORS.index(k) for k in self.marks if not any(k in q[0] for q in F3.values())]
         self.floored |= {int(k) for n, k in enumerate(self.ok) if counts[n][:, hard].any()}
 
+    def largest_crossing(self):
+        """The largest |flux| of one gas or of all gases together at an end, kg/(m2 s), accepted steps. For information only."""
+        f = self.f1[self.ok][:, :, [0, *range(5, self.f1.shape[2])]]
+        return float(max(np.abs(f).max(), np.abs(f.sum(2)).max()))
+
     def pe(self, rho, corrected):
         """rho |g| z - g1 (h^2/12) d rho/dz, g1 = -|g| (R 43, DR 50)."""
         g = abs(self.g)
@@ -414,13 +420,15 @@ def judge(run, rows, scored, what=""):
         return worst, "reported" + (f", {n} steps not determined" if n else ""), n
     if state == "MISS" and bad and run.line == "C3" and not run.closure:
         state = "NO PASS, not finite"  # DR 22
+    elif what == "E+P" and run.crossed and run.line != "C5":  # C2 to C4, agreed text for DR 280: whatever the residual
+        state = "NO PASS, ended early" if run.early else CLOSED_END
     elif state != "MISS":
         if n:
             state = f"NOT DETERMINED, {n} steps"  # DR 73-75
         elif run.early:
             state = "NO PASS, ended early"  # DR 22
-        elif what == "E+P" and run.crossed:
-            state = "OPEN, gas crosses a closed end: no export of P is defined"  # DR 80
+        elif what == "E+P" and run.crossed:  # C5
+            state = CLOSED_END  # DR 80
     if run.marks:  # R 51, 66
         state = "MARKED" if state == "pass" else "MARKED+" + state
     return worst, state, n
@@ -499,6 +507,8 @@ def main():
             print(f"{head} | " + ("; ".join(f"{k}: {v!r} ({i})" for k, (v, i) in worst.items()) or "-") + f" | {out}")
             if what in ("mass", "E+P", "H2O") or (what == "m1" and M1_SCALE[run.deck] == "own"):
                 print(f"    information only: on the two sums {what} would read {judge(run, run.two_sums(values), True, what)[1]}")
+            if scored and out.endswith(CLOSED_END) and run.line != "C5":
+                print(f"    information only: largest gas flux at a closed end in an accepted step: {run.largest_crossing()!r} kg/(m2 s)")
             if scored:
                 count[out] += 1
             if counted:  # the tally shows all three rules
