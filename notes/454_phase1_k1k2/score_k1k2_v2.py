@@ -231,7 +231,8 @@ class Run:
         b = [np.load(io.BytesIO(read(self.path, f"{self.name}/{f}", self.shas))) for f in self.npz]
         b = [{k: q[k] for k in q.files if not k.startswith(("floor_cell", "ends_", "temp"))} for q in b]
         self.dt, self.redo = b[0]["dt"], b[0]["redo"]
-        need(all(np.array_equal(q["dt"], self.dt) and np.array_equal(q["redo"], self.redo) for q in b), f"{self.name}: the blocks differ in steps")
+        same_nan = self.line != "C5"  # C2 to C4 have one block: a nan in dt is no difference, the finite test below sees it
+        need(all(np.array_equal(q["dt"], self.dt, equal_nan=same_nan) and np.array_equal(q["redo"], self.redo) for q in b), f"{self.name}: the blocks differ in steps")
         need(b[0]["u"].dtype == b[0]["stage_u"].dtype == np.float64, f"{self.name}: not FP64")
         self.ok = np.flatnonzero(self.redo == 0)
         self.early = self.ended != "all steps taken" or len(self.ok) != self.asked
@@ -240,7 +241,8 @@ class Run:
         self.start_u, self.start_w, self.u, self.stage_u = (join(k) for k in ("start_u", "start_w", "u", "stage_u"))
         self.f1 = join("stage_f1")[..., [0, -1]]  # [K, 3, variables, nx2, 2]
         self.crossed = self.closed and bool(np.any(self.f1[self.ok][:, :, [0, *range(5, self.f1.shape[2])]]))
-        self.finite = all(bool(np.isfinite(q).all()) for q in (self.start_u, self.start_w, self.u[self.ok], self.stage_u[self.ok], self.f1[self.ok]))
+        self.finite = all(bool(np.isfinite(q).all()) for q in
+                          (self.start_u, self.start_w, self.dt[self.ok], self.u[self.ok], self.stage_u[self.ok], self.f1[self.ok]))
         self.f2 = None
         if "stage_f2_ends" in b[0]:  # the two outer ends: [K, 3, variables, 2, nx1]
             self.f2 = np.concatenate([b[0]["stage_f2_ends"][..., 0, :1, :], b[-1]["stage_f2_ends"][..., 0, 1:, :]], -2)

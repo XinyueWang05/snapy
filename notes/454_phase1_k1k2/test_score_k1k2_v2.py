@@ -696,12 +696,12 @@ def test_c2_that_is_not_finite(tmp_path, monkeypatch, capsys):
     assert "scored rows 1: {'NO PASS, not finite': 1}" in text
 
 
-def edit_run(path, key, value):
-    """Puts one value into a saved array of a one-block run: row 4 (energy or pressure), a middle cell."""
+def edit_run(path, key, value, at=None):
+    """Puts one value into a saved array of a one-block run, by default into row 4 (energy or pressure) of a middle cell."""
     name = os.path.join(path, "run.npz")
     with np.load(name) as f:
         q = dict(f)
-    q[key][4, 0, 0, q[key].shape[-1] // 2] = value
+    q[key][(4, 0, 0, q[key].shape[-1] // 2) if at is None else at] = value
     np.savez(name, **q)
 
 
@@ -736,6 +736,43 @@ def test_a_cut_step_in_a_run_that_is_not_finite(tmp_path, monkeypatch, capsys, l
         assert out.pop("H2O") == marked + NOT_FINITE and set(out.values()) == {"reported, not finite"}
     else:
         only_not_finite(text, out, marked)
+
+
+@pytest.mark.parametrize("line,closure", [("C2", "on"), ("C3", "on"), ("C3", "off"), ("C4", "on")])
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+@pytest.mark.parametrize("floor", [None, (4, "temperature", 1.0)], ids=["plain", "marked"])
+def test_a_time_step_that_is_not_finite(tmp_path, monkeypatch, capsys, line, closure, value, floor):
+    """Agreed text for DR 280: dt of an accepted step is a value of that step. Everything else in the run is finite."""
+    def never(*args, **kw):
+        raise AssertionError("a value was formed")
+    for name in ("m1", "plain"):
+        monkeypatch.setattr(S.Run, name, never)
+    path = fake(tmp_path, line, closure=closure, wind={"C2": -4.0, "C3": 0.0, "C4": -0.1}[line], g=0.0 if line == "C2" else -10.0, floor=floor)
+    edit_run(path, "dt", value, at=4)
+    code, text, out = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, line))
+    marked = "MARKED+" if floor else ""
+    assert code == 2
+    if line == "C2":
+        assert out.pop("H2O") == marked + NOT_FINITE and set(out.values()) == {"reported, not finite"}
+    else:
+        only_not_finite(text, out, marked)
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_the_time_step_of_a_rejected_attempt_does_not_count(tmp_path, monkeypatch, capsys, value):
+    """The run is rejected at step 9: its other rows and numbers are those of the run with a finite dt there."""
+    path = fake(tmp_path, "C4", taken=8)
+    want = run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C4"))
+    edit_run(path, "dt", value, at=8)
+    assert run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C4")) == want and set(want[2].values()) == {"NO PASS, ended early", "reported"}
+
+
+@pytest.mark.parametrize("value,error,text", [(np.nan, S.Stop, "the blocks differ in steps"), (np.inf, ValueError, "in fsum")], ids=["nan", "inf"])
+def test_c5_with_a_time_step_that_is_not_finite_is_not_changed(tmp_path, monkeypatch, capsys, value, error, text):
+    """C5 stops as it did before: nan in the comparison of the blocks, inf in the sum."""
+    edit_run(fake(tmp_path, "C5", "jupiter_crm_dry_small", g=-22.0), "dt", value, at=4)
+    with pytest.raises(error, match=text):
+        run_main(monkeypatch, capsys, "--scored", *listing(tmp_path, "C5"), "--c5-rows", "all")
 
 
 def exit_set(root, first, second=None):
