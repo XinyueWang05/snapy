@@ -5,7 +5,7 @@
 - **DR** = `notes/454_net_flux_solve/rule-draft-454-v2.md` at jihenghu/snapy `25cd9e3b964c1ebb8a9c85e58509c0bac6cbd71d`, SHA-256 `5a8be08fbe79e9d35279de74fcf036aaf38b709e52545b49f665f1d2ed73eb5e`.
 - **R** = `notes/454_net_flux_solve/rule-text-454.md` at cshsgy/snapy `ae3ac6e2e5a21eef3dceb389e402932ffe7aac5c`, SHA-256 `64efe95e6309193bcbf81d5d9f9f741ed2af1f49d8b31e589056eb66cf0a9833`.
 
-**Script:** `score_k1k2_v2.py` at XinyueWang05/snapy `9c037bff2dc03cd9b18ebc3925717ce42e560d2f`, SHA-256 `524e6dac6234ff1671569d2e580c3ecb18c00d52a41a880e12b0a679978e2337`. Its head names no DR commit; it refers to this file. Against the DR commit this file named before, `e0aee34c898112956bb964ed35168409912a1fdd`, only lines 24 and 280 changed and no line moved, so every DR line number in the script and here still holds.
+**Script:** `score_k1k2_v2.py` at XinyueWang05/snapy `9c037bff2dc03cd9b18ebc3925717ce42e560d2f`, SHA-256 `524e6dac6234ff1671569d2e580c3ecb18c00d52a41a880e12b0a679978e2337`. Its head names no DR commit; it refers to this file. Against the DR commit this file named before, `e0aee34c898112956bb964ed35168409912a1fdd`, only lines 24 and 280 changed and no line moved, so every DR line number in the script and here still holds. Sihe read the script diff from `2bfd1b2bb533fedb81c4d9848e9c43e2bc279e7d` to this commit and found nothing to change (1798633365.099569).
 
 | File | Use |
 |---|---|
@@ -64,7 +64,30 @@ DR line 280 above. The test is `run.finite`, script lines 245-250. `main()` read
 | the cut counters, `stage_net_flux_stats` | with the key off never filled, NaN everywhere. With the key on they are sums and a maximum of whole numbers, kept up over the stages; a value that is not finite after stage 3 of an accepted step stops the script | RUN 155-156; script 278 |
 | the floor records other than `floor_reference` | +inf and NaN are marks there, such as "no scale" and "not recorded", not values of the run. The script uses these records only to decide whether a floor is exempt | EF 82-83, 125-126, 145-147, 329-339, 345-346, 371-384, 412-416; script 291-314 |
 
-What a mark in a floor record does: if it is in an entry that decides the exemption, the floor is not exempt and the run reads MARKED. Other marks change nothing. One is always there: for a floor on an energy or a pressure, entry 1 of `floor_steps` is NaN (EF 125-126), and such a floor can still be exempt by entry 2.
+**"Not finite" means any value the script reads from the starting state or an accepted step, except the listed entries the recorder never fills, and the floor records other than `floor_reference` and the cut counters, which have their own handling.**
+
+That handling, as the script does it (R = the rule text named at the top, its lines 51-60 are quoted in DR section 5):
+
+- **Every floor counted in an accepted step marks the run** (script 287), unless its whole floor type is exempt in all accepted steps of the run (309-312). `nan`, `temperature`, `forcing`, `dry_clamp` and `species_clamp` are never exempt (78-83, 313; R 60).
+- **These entries decide the exemption** (78-83, 299-308). A NaN, +inf or "not recorded" (-1) there means not exempt, so the run reads MARKED:
+  - `density`, `species`, `species_roundoff` and `w_species`, together: `floor_partial` entries 1 and 2;
+  - `w_density`, `w_pressure`, `face_density` and `face_pressure`: `floor_steps` entries 2 and 4;
+  - `face_species`: `floor_steps` entries 1 and 3;
+  - `floor_amounts`, for all of these but the face floors (R 56, 57). They are divided by `floor_reference`, which is itself in the finite test.
+- **Marks in other entries do not make the run read MARKED,** because they are not the scale that R names for that floor. Example: `floor_steps` entry 1 is the change divided by the cell's total density. For a pressure that ratio has no meaning, so the recorder writes NaN whenever a pressure floor changed something (EF 125-126, 345-346). R 55 and 60 take the cell's own pressure as the scale, which is entry 2. A pressure floor within 1e-13 there and in the run total is exempt, and the run is not marked. `floor_sizes` and the totals are loaded but never looked at.
+- **Cut counters, key off:** NaN, not looked at; no step is "not determined" because of them (278, 279).
+- **Cut counters, key on:** only the values after stage 3 of accepted steps are looked at (277-279). One that is not finite stops the script. Entry 2 or 3 above 0 makes the step's vertical momentum "not determined" (DR 74).
+
+**Read or dropped, and not tested:**
+
+| Entry | Saved as | Reason | Code |
+|---|---|---|---|
+| `temperature` | FP64 | the script drops it by name and never loads it, so it cannot affect a score. It is computed again from the saved `hydro_u` (`u`, which is tested) with the equation of state | script 233; RUN 169-171, 241-242 |
+| `ends_u`, `ends_w` | FP64 | dropped in the same way. They are the three ghost cells beyond each end of the starting state: `ends_w` copies the end cells of `start_w`, which is tested, and `ends_u` is computed from it | script 233; RUN 124-125, 226 |
+| `floor_cells`, `floor_cell_totals` | FP64 | dropped in the same way. +inf means "none" in them | script 233; EF 117-118, 311-316 |
+| `step`, `attempt`, `redo` | int64 | indices and a flag; an integer cannot hold inf or NaN | RUN 258-259 |
+| `floor_counts`, `floor_totals`, `floor_attempts` | int64 | counts; an integer cannot hold inf or NaN | `src/mesh/meshblock.cpp` 245-250, 287 at the prototype; RUN 245, 257 |
+| `stage_net_flux_stats` | FP64 | these are the cut counters above, with the key on and off; there is no other array of this kind | RUN 151-156, 239, 241 |
 
 **Gravity** is not in the test either. It is a run setting, read from the deck, not a value of the starting state or of a step.
 
