@@ -1,6 +1,6 @@
 # K1 and K2 on the saved runs (#454 study, phase 1)
 
-**No K1 or K2 value has been computed from a real run with these files.** The tests use made-up numbers only.
+**K1 and K2 have been scored on the real runs, with the rule at `25cd9e3b964c1ebb8a9c85e58509c0bac6cbd71d` (DR below).** C2 to C4, K1 and K2: 158 of 158 scored rows pass, at `969651be6983241462ca6bc5efd51edfd063a20f` (`k1k2-c2-c4-results-454.md`). C5, K1 (m1 only): 8 of 8 scored rows pass, at `dc89e2ab7a2096d3165786d9317f3a482c31e375` (`k1-c5-results-454.md`); **C5 itself stays NOT PASSED.** The tests use made-up numbers only.
 
 - **DR** = `notes/454_net_flux_solve/rule-draft-454-v2.md` at jihenghu/snapy `25cd9e3b964c1ebb8a9c85e58509c0bac6cbd71d`, SHA-256 `5a8be08fbe79e9d35279de74fcf036aaf38b709e52545b49f665f1d2ed73eb5e`.
 - **R** = `notes/454_net_flux_solve/rule-text-454.md` at cshsgy/snapy `ae3ac6e2e5a21eef3dceb389e402932ffe7aac5c`, SHA-256 `64efe95e6309193bcbf81d5d9f9f741ed2af1f49d8b31e589056eb66cf0a9833`.

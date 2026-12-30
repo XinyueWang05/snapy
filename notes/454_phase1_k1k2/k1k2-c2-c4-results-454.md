@@ -5,7 +5,7 @@
 **All 158 scored rows pass. MISS 0, NO PASS 0, OPEN 0, MARKED 0, not determined 0. No run missing, no script stop.** Limit: 1e-13 per step.
 
 - The **80 rows of the agreed list** (mass, E + P, K2) all pass. None is missing.
-- The script scores **78 more rows** that the list does not name: the three momentum rows m1, m2, m3 of the same 26 C3 and C4 runs (K1, R 43). They all pass too.
+- The other **78 scored rows** are the momentum rows m1, m2 and m3 of the same 26 C3 and C4 runs (K1, R 43). They belong to the agreed set and all pass too. K1 has 26 runs x 5 = 130 rows and K2 has 28, total 158. The earlier 80 counted only the rows decided by the new single scale (mass, E + P, K2).
 - The 52 m2 and m3 rows are exactly 0, so they say little: every step's residual is 0 there.
 - The largest value of any scored row is 7.35e-16, m1 of `C3-D-on-0.9-g-10-u0-dt110-s1`, about 1/136 of the limit.
 

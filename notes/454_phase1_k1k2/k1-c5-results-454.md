@@ -13,10 +13,10 @@
 | `jupiter_crm_dry_small` | K1, m1 | 2 | 2 | 0 | 6.338036644225e-17 | 1578 | own |
 | `counterflow_uniform` | K1, m1 | 2 | 2 | 0 | 4.534849940465309e-16 | 221 | M c |
 
-**How much independent evidence this is.** Less than 8 rows suggest:
+**How much independent evidence this is.** The 8 scored rows are 3 independent measurements: straka (one grid, two decompositions), `jupiter_crm_dry_small` and `counterflow_uniform`. All 8 rows stay the scored set.
 
-- Closure on and off have byte-identical run files (same SHA-256 in the hash list) for every deck and face rule here, so their two rows must agree.
-- `straka_key` (two blocks) and `straka_single_key` (one block) give the same value in every digit.
+- **Each closure on/off pair is one measurement.** The two runs had different closure settings, but their run files are byte-identical (same SHA-256 in the hash list) for every deck and face rule here. The reason depends on the deck (code: `src/recon/reconstruct.cpp` at the prototype `f3ced0af4fbdfe593174af89bb7ae1f2b8123c47`). `straka_key`, `straka_single_key` and `jupiter_crm_dry_small` have one gas, so the closure returns before it does anything (lines 336-337). `counterflow_uniform` has three gases and reaches the closure code, but the closure acts only where a mass fraction varies by more than 1e-14 across a face's stencil (lines 368-374). Here the variation is at most about 5e-16, from the saved states and the stage states rebuilt from them, so it changes nothing. These rows do not show what the closure does to m1 where it acts.
+- **`straka_key` and `straka_single_key` are one measurement.** They are the same problem on the same 64 x 256 x 1 grid and differ only in the block/process split: two blocks in two processes, or one block in one. That the states and fluxes behind m1 are equal bit for bit across the split is measured, not guaranteed by the decks.
 
 The final line of the script output is:
 
