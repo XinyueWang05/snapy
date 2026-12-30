@@ -1,0 +1,448 @@
+"""Tests of score_k1k2_v2.py on made-up numbers only. No file here comes from a run.
+
+usage: python -m pytest -q test_score_k1k2_v2.py
+"""
+import hashlib
+import importlib.util
+import json
+import math
+import os
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "score_k1k2_v2.py")
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+S = load(SCRIPT, "score_k1k2_v2")
+RK = [(0.0, 1.0, 1.0), (0.75, 0.25, 0.25), (1 / 3, 2 / 3, 2 / 3)]
+CP = "counterflow_uniform"
+
+
+def wall(u, X, h, side, gas):
+    """DR 61-71 for one column, written a second time with plain loops."""
+    ids = [0] + list(range(5, len(u)))
+    R = [8.31446261815324 * q for q in gas["gas_inv_mu"]]
+    c, e0 = gas["gas_cv0"], gas["gas_u0"]
+    r, d = [float(u[i]) for i in ids], [float(X[i]) for i in ids]
+    rho, drho = sum(r), sum(d)
+    v = [float(u[i]) / rho for i in (1, 2, 3)]
+    K = sum(q * q for q in v) / 2
+    heat, Rr = sum(a * b for a, b in zip(c, r)), sum(a * b for a, b in zip(R, r))
+    T = (float(u[4]) - rho * K - sum(a * b for a, b in zip(e0, r))) / heat
+    k = Rr / heat
+    Z = math.sqrt((1 + k) * T * Rr * rho)
+    dv = (float(X[1]) - v[0] * drho) / rho
+    dE = float(X[4]) - sum(a * b for a, b in zip(e0, d))
+    dp = k * (dE - sum(a * float(X[i]) for a, i in zip(v, (1, 2, 3))) + K * drho) + T * sum((a - k * b) * q for a, b, q in zip(R, c, d))
+    return h * (dp - Z * dv) if side > 0 else -h * (dp + Z * dv)
+
+
+def fake(root, line="C4", deck=None, rule="D", closure="on", steps=20, taken=None, g=-10.0, wind=-0.1, m2=0.0, end_dE=None,
+         side=0.0, swap=0.0, inject=(), cut=None, floor=None, gas=None, edit=None, seed=0):
+    """Writes a run that conserves everything by construction.
+    end_dE: in step 7 the implicit wall part is this times the explicit one; side: x2 wall flux of m1; swap: m1 moved from block 0 to 1 each stage;
+    inject: (step, row, amount) added to a middle cell after the step; cut: (block, step, entry); floor: (step, name, ratio)."""
+    rng = np.random.default_rng(seed)
+    deck = deck or line
+    table = S.GAS[deck if line == "C5" else CP]
+    nv = 7 if len(table["gas_u0"]) == 3 else 5
+    nx2, nb = {"straka_key": (4, 2), "straka_single_key": (4, 1), "jupiter_crm_dry_small": (3, 1), CP: (3, 1)}.get(deck, (1, 1))
+    nx2 *= nb
+    n1, dz = (384, 500.0) if line != "C5" else (16, 100.0)
+    dy, dt = (1.0, 27.5 if steps == 80 else 110.0) if line != "C5" else (250.0, 0.5)
+    z = (np.arange(n1) + 0.5) * dz
+    ids = [0] + list(range(5, nv))
+    R, c = 8.31446261815324 * np.array(table["gas_inv_mu"]), np.array(table["gas_cv0"])
+    w, u = np.zeros((nv, nx2, n1)), np.zeros((nv, nx2, n1))
+    w[0] = 0.1 + 0.02 * rng.random((nx2, n1))
+    w[5:] = 0.05 * rng.random((nv - 5, nx2, n1))
+    y = np.concatenate([1 - w[5:].sum(0, keepdims=True), w[5:]])
+    w[1] = 0.0 if line == "C3" else wind
+    w[2] = m2
+    T = 300.0
+    w[4] = w[0] * np.tensordot(R, y, 1) * T
+    u[ids] = w[0] * y
+    u[1], u[2] = w[0] * w[1], w[0] * w[2]
+    u[4] = w[0] * np.tensordot(c, y, 1) * T + 0.5 * w[0] * (w[1] ** 2 + w[2] ** 2)
+    pot = lambda rho: abs(g) * (rho * z + dz**2 / 12 * S.slope(rho, z))
+    done = steps if taken is None else taken
+    K = done + (done < steps)
+    stage_u, f1, f2 = np.zeros((K, 3, nv, nx2, n1)), np.zeros((K, 3, nv, nx2, n1 + 1)), np.zeros((K, 3, nv, nx2 + 1, n1))
+    ends, start, mid = [], u.copy(), n1 // 2
+    for k in range(K):
+        u0, uin = u.copy(), u.copy()
+        for s, (w0, w1, w2) in enumerate(RK):
+            h = w2 * dt
+            X = np.zeros_like(u)
+            for i in ids:
+                X[i] = 1e-4 * u0[i] * (rng.random((nx2, n1)) - 0.5)
+                X[i, :, mid] -= X[i].sum(-1)
+            X[1] = 1e-3 * (rng.random((nx2, n1)) - 0.5)
+            X[4] = 1e-3 * u0[4] * (rng.random((nx2, n1)) - 0.5)
+            if m2:
+                X[2] = 1e-3 * (rng.random((nx2, n1)) - 0.5)
+                X[2, :, mid] -= X[2].sum(-1)
+            p = uin[4] * 0.4
+            if end_dE is not None and k == 6:  # step 7: h dp = end_dE x dt p at both walls
+                X[4, :, 0], X[4, :, -1] = end_dE * uin[4, :, 0] / w2, end_dE * uin[4, :, -1] / w2
+            X[4, :, mid] -= (X[4] + pot(X[ids].sum(0))).sum(-1)
+            F = np.zeros((nv, nx2, n1 + 1))
+            F[1, :, 0], F[1, :, -1] = p[:, 0], p[:, -1]
+            G = np.zeros((nv, nx2 + 1, n1))
+            G[1, 0], G[1, -1] = side, -2 * side
+            if swap:
+                G[1, nx2 // 2] = swap
+            for j in range(nx2):
+                Q = dt * (F[1, j, 0] - F[1, j, -1]) + g * dz * (dt * uin[ids][:, j].sum() + h * X[ids][:, j].sum())
+                Q += wall(uin[:, j, 0], X[:, j, 0], h, 1, table) + wall(uin[:, j, -1], X[:, j, -1], h, -1, table)
+                Q += dt * dz / dy * (G[1, j] - G[1, j + 1]).sum()
+                X[1, j, mid] += Q / dz - X[1, j].sum()
+            out = w0 * u0 + w1 * uin + w2 * X
+            stage_u[k, s], f1[k, s], f2[k, s] = out, F, G
+            uin = out
+        for step, row, amount in inject:
+            if step == k + 1:
+                stage_u[k, 2, row, -1, mid] += amount
+        ends.append(stage_u[k, 2].copy())
+        if k < done:
+            u = ends[-1].copy()
+    step = np.arange(1, K + 1)
+    redo = (step > done).astype(np.int64)
+    a = dict(step=step, attempt=np.ones(K, np.int64), dt=np.full(K, dt), time=dt * step, redo=redo)
+    name = (f"{deck}-prototype-{rule}-closure_{closure}-filter_off" if line == "C5"
+            else f"{line}-{rule}-{closure}-0.8-g{g:g}-u{wind:g}-dt{dt:g}-s{seed}")
+    path = os.path.join(root, line, name)
+    os.makedirs(path)
+    blocks = []
+    for b in range(nb):
+        cols = slice(b * nx2 // nb, (b + 1) * nx2 // nb)
+        faces = [cols.start, cols.stop]
+        q = dict(a, start_u=start[:, None, cols], start_w=w[:, None, cols], u=np.stack(ends)[:, :, None, cols],
+                 stage_u=stage_u[:, :, :, None, cols], stage_f1=f1[:, :, :, None, cols], stage_f2_ends=f2[:, :, :, None][..., faces, :])
+        stats = np.full((K, 3, 4), np.nan if rule == "off" else 0.0)
+        if cut and cut[0] == b:
+            stats[cut[1] - 1, 2, cut[2]] = 1
+        counts, table14 = np.zeros((K, 4, 14), np.int64), np.zeros((K, 14, 5))
+        amounts = np.zeros((K, 4, 14))
+        if floor:
+            i = S.FLOORS.index(floor[1])
+            counts[floor[0] - 1, 3, i], table14[floor[0] - 1, i, 2], amounts[floor[0] - 1, 3, i] = 1, floor[2], floor[2]
+        q.update(stage_net_flux_stats=stats, floor_counts=counts, floor_steps=table14, floor_amounts=amounts,
+                 floor_partial=np.zeros((K, 3)), floor_reference=np.ones(3))
+        if line == "C5":
+            q.update({k: np.array(v) for k, v in (gas or {} if b == nb - 1 else {}).items()})
+            q = {**{k: np.array(v) for k, v in table.items()}, **q}
+            q.update(x1f=np.arange(n1 + 1) * dz, x2f=np.arange(cols.start, cols.stop + 1) * dy, x3f=np.array([0.0, 1.0]))
+        else:
+            q.pop("stage_f2_ends")
+        np.savez(os.path.join(path, "run.npz" if nb == 1 else f"run-block{b}.npz"), **q)
+        blocks.append(q)
+    walls2 = "reflecting" if deck.startswith("straka") else "periodic"
+    end1 = "custom" if line == "C2" else "reflecting"
+    cfg = {"boundary-condition": {"external": {"x1-inner": end1, "x1-outer": end1, "x2-inner": walls2, "x2-outer": walls2}},
+           "forcing": {"const-gravity": {"grav1": g}}, "species": [dict(name=a, composition=b, cv_R=c) for a, b, c in S.CONTACT_SPECIES],
+           "geometry": {"bounds": {"x1min": 0.0, "x1max": n1 * dz}, "cells": {"nx1": n1}}}
+    raw = yaml.safe_dump(cfg).encode()
+    deck_sha = hashlib.sha256(raw).hexdigest()
+    ended = "all steps taken" if done == steps else f"rejected at step {done + 1}, attempt 1"
+    ids_ = S.C5 if line == "C5" else S.CONTACT
+    meta = dict(status=f"DRAFT. FULL length, {done} steps", label="TEST ONLY" if rule != "off" and closure == "off" else "", rk3_weights=RK, ended=ended,
+                steps_asked=steps, driver_sha256=ids_["driver"], package={"libraries_sha256": {S.LIB: ids_["lib"]}})
+    if line == "C5":
+        meta.update(deck=deck, rule=rule, closure=closure, filter="off", build="prototype", build_sha=S.PROTOTYPE, ranks=nb, blocks=nb,
+                    changed_value=False, steps_accepted=done, deck_used_sha256=deck_sha)
+    else:
+        meta.update(prototype=S.PROTOTYPE, deck_used={"deck-used.yaml": deck_sha}, grid={"dx1_m": dz},
+                    settings=dict(case=line, rule=rule, closure=closure, wind=wind, full=True))
+    if edit:
+        edit(meta)
+    for b in range(nb):
+        tail = "" if nb == 1 else f"-{b}"
+        with open(os.path.join(path, f"meta{tail}.json"), "w") as f:
+            json.dump(meta, f)
+        with open(os.path.join(path, f"deck-used{tail}.yaml"), "wb") as f:
+            f.write(raw)
+    return path
+
+
+def listing(root, line):
+    """The saved SHA-256 list of a set."""
+    top, out = os.path.join(root, line), os.path.join(root, line + ".txt")
+    with open(out, "w") as f:
+        for run in sorted(os.listdir(top)):
+            for name in sorted(os.listdir(os.path.join(top, run))):
+                with open(os.path.join(top, run, name), "rb") as q:
+                    f.write(f"{hashlib.sha256(q.read()).hexdigest()}  {run}/{name}\n")
+    return [f"--{line.lower()}", top, out]
+
+
+def call(*args):
+    q = subprocess.run([sys.executable, "-I", SCRIPT, *map(str, args)], capture_output=True, text=True, timeout=120)
+    assert not q.stderr, q.stderr
+    return q.returncode, q.stdout
+
+
+def score(path, mod=S):
+    """{quantity: outcome} of one run, by the functions that main() uses; and the run."""
+    root, line = os.path.dirname(os.path.dirname(path)), os.path.basename(os.path.dirname(path))
+    run = mod.Run(line, path, mod.sha_list(listing(root, line)[2]))
+    run.load()
+    out = {q: mod.judge(run, run.plain(q), run.scored["K1"], q)[1] for q in ("mass", "m2", "m3", "E+P")}
+    out["m1"] = mod.judge(run, run.m1(), run.scored["K1"], "m1")[1]
+    if len(run.gas["gas_u0"]) == 3:
+        out["H2O"] = mod.judge(run, run.plain("H2O"), run.scored["K2"])[1]
+    return out, run
+
+
+def only(out, **changed):
+    assert out == {**{k: "pass" for k in out}, **changed}
+
+
+CASES = [("C3", None, dict(wind=0.0)), ("C4", None, {}), ("C5", "straka_key", dict(side=30.0, wind=0.5, g=-9.8)),
+         ("C5", "straka_single_key", dict(side=30.0, wind=0.5, g=-9.8)), ("C5", "jupiter_crm_dry_small", dict(g=-22.0, m2=0.02)),
+         ("C5", CP, dict(g=0.0, wind=1.0, m2=3.0))]
+IDS = [q[1] or q[0] for q in CASES]
+
+
+@pytest.mark.parametrize("line,deck,kw", CASES, ids=IDS)
+def test_exact_conservation_passes(tmp_path, line, deck, kw):
+    only(score(fake(tmp_path, line, deck, **kw))[0])
+
+
+# size of an error as a multiple of the limit on the scale of its row
+@pytest.mark.parametrize("line,deck,kw", CASES, ids=IDS)
+@pytest.mark.parametrize("row,what", [(0, "mass"), (1, "m1"), (4, "E+P")])
+def test_injected_error_misses_on_its_row(tmp_path, line, deck, kw, row, what):
+    good, run = score(fake(tmp_path / "a", line, deck, **kw))
+    only(good)
+    rows = run.m1() if what == "m1" else run.plain(what)
+    top = max(v for k, v in rows[6][2].items() if not k.startswith(S.INFO))
+    amount = 30 * S.LIMIT * top / run.vol[0, 0]
+    inject = [(7, row, amount)]
+    if what == "mass":  # new mass also has potential energy and feels gravity in its stage: give both back, so only mass is wrong
+        inject += [(7, 1, amount * run.g * run.dt[6] * 2 / 3), (7, 4, -amount * abs(run.g) * run.z[len(run.z) // 2])]
+    out, bad = score(fake(tmp_path / "b", line, deck, inject=inject, **kw))
+    only(out, **{what: "MISS"})
+    worst = S.judge(bad, bad.m1() if what == "m1" else bad.plain(what), True, what)[0]
+    assert {v[1] for v in worst.values()} == {7}
+
+
+def test_mass_from_nothing_also_shows_in_momentum_and_energy(tmp_path):
+    only(score(fake(tmp_path, "C4", inject=[(7, 0, 1e-8)]))[0], mass="MISS", m1="MISS", **{"E+P": "MISS"})
+
+
+def test_injected_vapour_misses_in_k2(tmp_path):
+    out, _ = score(fake(tmp_path, "C4", inject=[(3, 6, 1e-9)]))
+    assert out["H2O"] == "MISS"
+
+
+def test_injected_horizontal_momentum_misses(tmp_path):
+    only(score(fake(tmp_path, "C4", inject=[(3, 2, 1e-7)]))[0], m2="MISS")
+
+
+def test_formula_equals_the_agreed_wall_script():
+    """implicit_wall against notes/454_phase1_contacts/wall.py (agreed, for e0 = 0) and against the loops here."""
+    W = load(os.path.join(HERE, "..", "454_phase1_contacts", "wall.py"), "wall")
+    rng = np.random.default_rng(3)
+    u = np.array([0.1, 0.2, -0.1, 0.3, 3e5, 0.02, 0.01])[:, None] * (1 + 0.1 * rng.random((7, 384)))
+    X = 1e-2 * u * (rng.random((7, 384)) - 0.5)
+    gas = S.GAS[CP]
+    mine = [float(S.implicit_wall(u[:, [i]], X[:, [i]], 27.5, side, gas)[0]) for i, side in ((0, 1.0), (-1, -1.0))]
+    assert mine == pytest.approx(list(W.wall_term(u, X, 27.5)), rel=1e-10)
+    odd = {**gas, "gas_u0": [1e4, -2e4, 5e5]}
+    for i, side in ((0, 1.0), (-1, -1.0)):
+        assert float(S.implicit_wall(u[:, [i]], X[:, [i]], 27.5, side, odd)[0]) == pytest.approx(wall(u[:, i], X[:, i], 27.5, side, odd), rel=1e-10)
+
+
+def test_wrong_wall_sign_fails(tmp_path, monkeypatch):
+    path = fake(tmp_path, "C4")
+    only(score(path)[0])
+    right = S.implicit_wall
+    monkeypatch.setattr(S, "implicit_wall", lambda u, X, h, side, gas: -right(u, X, h, side, gas))
+    only(score(path)[0], m1="MISS")
+    monkeypatch.setattr(S, "implicit_wall", lambda u, X, h, side, gas: side * right(u, X, h, side, gas))
+    only(score(path)[0], m1="MISS")
+
+
+def scale_by(run, k, how):
+    """The scale of step k with the two parts of a wall added in another way."""
+    before, u_in, parts = run.start_u if k == 0 else run.u[k - 1], None, []
+    u_in, grav = before, []
+    for s, (w0, w1, w2) in enumerate(RK):
+        X = (run.stage_u[k, s] - w0 * before - w1 * u_in) / w2
+        q = [(sg * run.dt[k] * run.f1[k, s, 1, 0, i], wall(u_in[:, 0, i], X[:, 0, i], w2 * run.dt[k], sg, run.gas)) for i, sg in ((0, 1), (-1, -1))]
+        parts.append(run.rk[s] * np.array(q))
+        grav.append(run.rk[s] * run.g * run.dt[k] * S.gases(u_in).sum() * run.dx1[0])
+        u_in = run.stage_u[k, s]
+    walls = sum(parts)  # [wall, explicit or implicit]
+    cells = max(np.abs(q[1]).sum() * run.dx1[0] for q in (before, run.u[k]))
+    total = {"rule": np.abs(walls.sum(1)).sum(), "apart": np.abs(walls).sum(), "net": abs(walls.sum())}[how]
+    return cells + abs(sum(grav)) + total
+
+
+def test_wall_parts_are_combined_before_the_absolute_value(tmp_path):
+    """The implicit part takes back most of the explicit one, so |explicit| + |implicit| is a far wider scale."""
+    kw = dict(g=-1e-6, wind=-0.1, end_dE=-0.75)
+    good, run = score(fake(tmp_path / "a", "C4", **kw))
+    only(good)
+    right, wide = scale_by(run, 6, "rule"), scale_by(run, 6, "apart")
+    assert wide > 3 * right
+    own = run.m1()[6][2]
+    assert own["own, smallest"] <= right * (1 + 1e-9) and right <= own["own, largest"] * (1 + 1e-9) and own["own, largest"] == pytest.approx(right, rel=5e-2)
+    amount = S.LIMIT * math.sqrt(right * wide) / run.dx1[0]
+    only(score(fake(tmp_path / "b", "C4", inject=[(7, 1, amount)], **kw))[0], m1="MISS")  # the wide scale would let it pass
+
+
+def test_bottom_and_top_are_added_not_netted(tmp_path):
+    kw = dict(g=-1e-6, wind=-0.1)
+    good, run = score(fake(tmp_path / "a", "C4", **kw))
+    only(good)
+    right, net = scale_by(run, 6, "rule"), scale_by(run, 6, "net")
+    assert right > 5 * net
+    assert run.m1()[6][2]["own, smallest"] == pytest.approx(right, rel=5e-2)
+    amount = S.LIMIT * math.sqrt(right * net) / run.dx1[0]
+    only(score(fake(tmp_path / "b", "C4", inject=[(7, 1, amount)], **kw))[0])  # the net would call it a miss
+
+
+STRAKA = dict(line="C5", deck="straka_key", wind=0.5, g=-9.8, side=30.0)
+
+
+def test_two_blocks_are_summed(tmp_path):
+    """Momentum goes from one block to the other: only the sum of both is conserved."""
+    path = fake(tmp_path, swap=500.0, **STRAKA)
+    out, run = score(path)
+    only(out)
+    half = S.Run("C5", path, run.shas)
+    half.load()
+    for k in ("start_u", "u", "stage_u"):  # one block only
+        setattr(half, k, getattr(half, k)[..., :4, :])
+    half.f1, half.vol, half.a1 = half.f1[..., :4, :], half.vol[:4], half.a1[:4]
+    assert S.judge(half, half.m1(), True, "m1")[1] == "MISS"
+
+
+def test_error_in_the_second_block_is_seen(tmp_path):
+    only(score(fake(tmp_path, inject=[(5, 1, 1e-6)], **STRAKA))[0], m1="MISS")  # inject acts in the last column
+
+
+def test_x2_wall_flux_is_needed(tmp_path):
+    out, run = score(fake(tmp_path, **STRAKA))
+    only(out)
+    run.f2 = 0 * run.f2
+    assert S.judge(run, run.m1(), True, "m1")[1] == "MISS"
+
+
+@pytest.mark.parametrize("block", [0, 1])
+@pytest.mark.parametrize("entry", [2, 3])
+def test_a_cut_in_either_block_is_not_determined(tmp_path, block, entry):
+    only(score(fake(tmp_path, cut=(block, 4, entry), **STRAKA))[0], m1="NOT DETERMINED, 1 steps")
+
+
+def test_a_determined_miss_beats_not_determined(tmp_path):
+    only(score(fake(tmp_path / "a", "C4", cut=(0, 4, 2), inject=[(9, 1, 1e-4)]))[0], m1="MISS")
+    only(score(fake(tmp_path / "b", "C4", cut=(0, 9, 2), inject=[(9, 1, 1e-4)]))[0], m1="NOT DETERMINED, 1 steps")
+
+
+def test_floors(tmp_path):
+    only(score(fake(tmp_path / "a", "C4", floor=(4, "w_pressure", 1e-15)))[0])  # exempt under F3
+    out, run = score(fake(tmp_path / "b", "C4", floor=(4, "w_pressure", 1e-9)))
+    assert out["m1"] == "MARKED+NOT DETERMINED, 1 steps" and out["mass"] == out["H2O"] == "MARKED" and run.marks == {"w_pressure": 1}
+    assert score(fake(tmp_path / "c", "C4", floor=(4, "temperature", 1e-15)))[0]["mass"] == "MARKED"  # never exempt
+
+
+def test_gas_through_a_closed_end_leaves_e_plus_p_open(tmp_path):
+    _, run = score(fake(tmp_path, "C4"))
+    assert not run.crossed
+    run.crossed = True
+    assert S.judge(run, run.plain("E+P"), True, "E+P")[1].startswith("OPEN") and S.judge(run, run.plain("mass"), True, "mass")[1] == "pass"
+
+
+def test_two_scales():
+    """DR 280, all combinations; and one scale read two ways."""
+    f = lambda mc, low, high: S.decide({"M c": mc, "own, smallest": low, "own, largest": high})
+    assert (f(1, 1, 1), f(1, 0, 0), f(1, 0, 1), f(0, 1, 1), f(0, 0, 0)) == ("pass", "OPEN", "OPEN", "MISS", "MISS")
+    assert [S.decide({"own, smallest": a, "own, largest": b}) for a, b in ((1, 1), (0, 1), (0, 0))] == ["pass", "OPEN", "MISS"]
+
+
+@pytest.mark.parametrize("deck,kw,own_decides", [("straka_key", dict(wind=1e-6, g=-9.8), False), ("jupiter_crm_dry_small", dict(g=-22.0), True)])
+def test_scale_of_each_deck(tmp_path, deck, kw, own_decides):
+    """A second scale printed beside the deciding one changes no outcome."""
+    _, run = score(fake(tmp_path, "C5", deck, **kw))
+    names = set(run.m1()[0][2])
+    own = {"own, smallest", "own, largest"}
+    assert names == (own | {S.INFO + "M c"} if own_decides else {"M c"} | {S.INFO + k for k in own})
+    flip = [(0, 1.0, {k: (1e20 if not k.startswith(S.INFO) else 1e-20) for k in names})]
+    assert S.judge(run, flip, True, "m1")[1] == "pass"
+
+
+def test_early_end_and_no_step_are_no_pass(tmp_path):
+    assert set(score(fake(tmp_path / "a", "C4", taken=5))[0].values()) == {"NO PASS, ended early"}
+    assert set(score(fake(tmp_path / "b", "C4", taken=0))[0].values()) == {"NO PASS, no accepted step"}
+
+
+def test_which_runs_are_scored(tmp_path):
+    for i, (line, closure, wind, k1, k2) in enumerate([("C2", "on", -4.0, 0, 1), ("C2", "off", -4.0, 0, 0), ("C2", "on", -40.0, 0, 0), ("C3", "off", 0.0, 1, 1),
+                                                       ("C4", "on", -0.1, 1, 1), ("C4", "off", -0.1, 0, 0)]):
+        path = fake(tmp_path / str(i), line, closure=closure, wind=wind, g=0.0 if line == "C2" else -10.0, steps=20)
+        assert score(path)[1].scored == {"K1": bool(k1), "K2": bool(k2)}
+
+
+# ---------------------------------------------------------------------------------- the script as it is started
+
+@pytest.mark.parametrize("field,block", [("gas_inv_mu", 0), ("gas_cv0", 0), ("gas_u0", 1)])
+def test_wrong_gas_constant_stops_and_names_file_and_field(tmp_path, field, block):
+    deck = "straka_key" if block else "jupiter_crm_dry_small"
+    value = np.nextafter(np.array(S.GAS[deck][field]), np.inf)  # one unit in the last place: not within a tolerance
+    path = fake(tmp_path, "C5", deck, gas={field: value})
+    code, text = call("--scored", *listing(tmp_path, "C5"))
+    name = os.path.basename(path) + ("/run-block1.npz" if block else "/run.npz")
+    assert code == 4 and f"STOPPED: {name}: {field} is" in text and "K1 |" not in text
+
+
+def test_deck_name_comes_from_the_meta_file(tmp_path):
+    fake(tmp_path, "C5", "straka_single_key", edit=lambda m: m.update(deck="jupiter_crm_dry_small"))
+    code, text = call("--scored", *listing(tmp_path, "C5"))
+    assert code == 4 and "names another run" in text
+
+
+def test_wrong_hash_stops_before_anything_is_scored(tmp_path):
+    fake(tmp_path, "C3", wind=0.0)
+    path = fake(tmp_path, "C4")
+    args = listing(tmp_path, "C3") + listing(tmp_path, "C4")
+    with open(os.path.join(path, "run.npz"), "ab") as f:
+        f.write(b"x")
+    code, text = call("--scored", *args)
+    assert code == 4 and f"STOPPED: {os.path.basename(path)}/run.npz: SHA-256" in text and "K1 |" not in text
+
+
+def test_check_only_forms_no_value_and_missing_runs_block_a_pass(tmp_path):
+    fake(tmp_path, "C4")
+    args = listing(tmp_path, "C4")
+    code, text = call("--check-only", *args)
+    assert code == 2 and "stopped before any conserved quantity" in text and "K1" not in text
+    code, text = call("--scored", *args)
+    assert code == 2 and "names 1 of 14 runs" in text and "INCOMPLETE" in text and text.count("| pass") == 6
+
+
+def test_key_off_reads_not_run(tmp_path):
+    fake(tmp_path, "C4", rule="off", closure="off")
+    _, text = call("--scored", *listing(tmp_path, "C4"))
+    assert "m1 | - | not run (key off" in text and "scored rows 0" in text
+
+
+def test_c5_rows(tmp_path):
+    fake(tmp_path, **STRAKA)
+    args = listing(tmp_path, "C5")
+    assert call("--scored", *args)[1].count("\nK1 | C5 | straka_key-") == 1
+    assert call("--scored", *args, "--c5-rows", "all")[1].count("\nK1 | C5 | straka_key-") == 6
